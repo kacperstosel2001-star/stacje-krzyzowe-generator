@@ -225,6 +225,10 @@ img {
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
+.field select {
+  font-size: 0.82rem;
+}
+
 .field input:focus,
 .field textarea:focus,
 .field select:focus {
