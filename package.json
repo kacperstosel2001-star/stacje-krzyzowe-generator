@@ -1,0 +1,16 @@
+{
+  "name": "stacje-krzyzowe-generator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generator AI 14 stacji krzyżowych z OpenAI Image API",
+  "scripts": {
+    "dev": "concurrently -n server,web -c gold,cyan \"npm run dev --prefix server\" \"npm run dev --prefix web\"",
+    "dev:server": "npm run dev --prefix server",
+    "dev:web": "npm run dev --prefix web",
+    "start": "npm run start --prefix server",
+    "build": "npm run build --prefix web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
