@@ -3,9 +3,8 @@ export type Shot = {
   slug: string;
   title: string;
   shortLabel: string;
-  camera: string;
-  framing: string;
-  focus: string;
+  /** Krótki opis kadru — jak w udanym prompcie użytkownika z czatu Gemini */
+  brief: string;
 };
 
 export const SHOTS: Shot[] = [
@@ -14,200 +13,153 @@ export const SHOTS: Shot[] = [
     slug: "01-left-profile",
     title: "Lewy bok — pełny profil",
     shortLabel: "Lewy bok",
-    camera:
-      "eye-level camera, pure left-side orthographic profile, motorcycle perfectly parallel to the frame, no foreshortening",
-    framing:
-      "entire bike tip-to-tip in frame, centered, small even white margins, wheels fully visible, no crop of mirrors or exhaust",
-    focus:
-      "full left flank: tank/fairing graphics, engine cases, left exhaust path, wheels, seat, left controls exactly as in the references",
+    brief: "Cały motocykl – lewy bok, idealnie widoczny profil.",
   },
   {
     id: 2,
     slug: "02-front",
     title: "Przód — centralnie na wprost",
     shortLabel: "Przód",
-    camera:
-      "dead-center front view, lens at headlight height, perfectly symmetrical, motorcycle facing the camera straight on",
-    framing:
-      "full front of the motorcycle, both handlebar ends and both mirrors visible, front wheel centered",
-    focus:
-      "headlight shape, front fender, fork tubes, brake discs/calipers if visible, handlebars, and every front graphic/logo exactly as referenced",
+    brief: "Cały motocykl – przód, centralnie na wprost.",
   },
   {
     id: 3,
     slug: "03-right-profile",
     title: "Prawy bok — pełny profil",
     shortLabel: "Prawy bok",
-    camera:
-      "eye-level camera, pure right-side orthographic profile, motorcycle perfectly parallel to the frame, no foreshortening",
-    framing:
-      "entire bike tip-to-tip in frame, centered, small even white margins, wheels fully visible",
-    focus:
-      "full right flank: tank/fairing graphics, engine, right-side exhaust routing, wheels, seat, right controls exactly as in the references",
+    brief: "Cały motocykl – prawy bok, idealnie widoczny profil.",
   },
   {
     id: 4,
     slug: "04-rear",
     title: "Tył — centralnie na wprost",
     shortLabel: "Tył",
-    camera:
-      "dead-center rear view, lens at taillight height, perfectly symmetrical, looking straight at the back of the bike",
-    framing:
-      "full rear of the motorcycle centered, both sides of the rear body visible, rear tire fully in frame",
-    focus:
-      "taillight, rear fender/seat cowl, exhaust outlets, swingarm/rear tire, plate mount area, and every rear graphic/logo exactly as referenced",
+    brief: "Cały motocykl – tył, centralnie na wprost.",
   },
   {
     id: 5,
     slug: "05-front-left-45",
     title: "Przedni lewy skos 45°",
     shortLabel: "Skos PL",
-    camera:
-      "true 45° front-left three-quarter angle, camera slightly below standing adult eye level, motorcycle pointed toward camera-left",
-    framing:
-      "full motorcycle three-quarter view, front and left side both readable, no extreme wide-angle distortion",
-    focus:
-      "front-left volume: headlight, left fairing/tank decals, left fork, front wheel, left switchgear — copy decals from references",
+    brief: "Cały motocykl – przedni lewy skos, perspektywa 45 stopni.",
   },
   {
     id: 6,
     slug: "06-rear-right-45",
     title: "Tylny prawy skos 45°",
     shortLabel: "Skos TP",
-    camera:
-      "true 45° rear-right three-quarter angle, motorcycle height, looking toward the rear right corner",
-    framing:
-      "full motorcycle three-quarter view, rear and right side both readable",
-    focus:
-      "rear-right volume: seat/cowl, right bodywork graphics, exhaust path, rear wheel — copy decals from references",
+    brief: "Cały motocykl – tylny prawy skos, perspektywa 45 stopni.",
   },
   {
     id: 7,
     slug: "07-handlebar-closeup",
     title: "Zbliżenie kierownicy",
     shortLabel: "Kierownica",
-    camera:
-      "tight product close-up from slightly above and in front of the handlebars",
-    framing:
-      "handlebar assembly fills most of the frame; whole bike not required",
-    focus:
-      "grips, brake/clutch levers, switch blocks, mirror mounts, and nearby instruments exactly as referenced — do not invent buttons, screens, or layouts",
+    brief:
+      "Zbliżenie kierownicy – manetki, klamki, przełączniki, lusterka i zegary.",
   },
   {
     id: 8,
     slug: "08-front-tire",
     title: "Zbliżenie przedniej opony",
     shortLabel: "Opona przód",
-    camera:
-      "low near-ground close-up across the front tire sidewall and tread",
-    framing: "front tire and rim dominate; fork/brake may appear naturally",
-    focus:
-      "real tread pattern, wear, sidewall markings, and rim design matching references — do not beautify, invent tread, or change tire brand marks",
+    brief: "Zbliżenie przedniej opony – bieżnik i stan ogumienia.",
   },
   {
     id: 9,
     slug: "09-rear-tire",
     title: "Zbliżenie tylnej opony",
     shortLabel: "Opona tył",
-    camera: "low near-ground close-up across the rear tire sidewall and tread",
-    framing: "rear tire and rim dominate; swingarm/brake may appear naturally",
-    focus:
-      "real rear tread pattern, wear, sidewall markings, and rim design matching references — do not beautify or invent tread",
+    brief: "Zbliżenie tylnej opony – bieżnik i stan ogumienia.",
   },
   {
     id: 10,
     slug: "10-front-brakes",
     title: "Zbliżenie przednich hamulców",
     shortLabel: "Hamulce przód",
-    camera: "macro/close-up of the front brake assembly",
-    framing: "front disc, caliper, and nearby fork hardware fill the frame",
-    focus:
-      "disc count/shape, caliper body, bolts, hose routing exactly as referenced — no extra discs or invented parts",
+    brief:
+      "Zbliżenie przednich hamulców – tarcza, zacisk i elementy układu hamulcowego.",
   },
   {
     id: 11,
     slug: "11-rear-brakes",
     title: "Zbliżenie tylnych hamulców",
     shortLabel: "Hamulce tył",
-    camera: "macro/close-up of the rear brake assembly",
-    framing: "rear disc, caliper, and nearby swingarm/hub hardware fill the frame",
-    focus:
-      "rear disc/caliper design exactly as referenced — no invented dual-disc or wrong caliper",
+    brief: "Zbliżenie tylnych hamulców – tarcza i zacisk.",
   },
   {
     id: 12,
     slug: "12-cockpit",
     title: "Zbliżenie kokpitu / licznika",
     shortLabel: "Kokpit",
-    camera: "rider's-eye close-up of the instrument cluster / dashboard",
-    framing:
-      "gauge/display cluster fills the frame; handlebar tops may crop naturally",
-    focus:
-      "exact display/dial shape, bezel, icons, fonts, and layout from references — never invent a different screen or readout",
+    brief: "Zbliżenie całego kokpitu – licznik, wyświetlacz i zegary.",
   },
 ];
 
-const STUDIO = `STUDIO LOOK:
-- Seamless pure white background #FFFFFF only (no grey sweep, no floor line, no props, no people).
-- Soft professional studio lighting, even exposure, subtle natural contact shadow under the tires only.
-- Photoreal DSLR product photo: sharp, natural materials, real rubber/metal/paint — NOT CGI, NOT illustration, NOT plastic render.`;
+/** Krótki brief jak w czacie Gemini — bez angielskich „locków”. */
+export const AUCTION_SESSION_BRIEF = `Na podstawie załączonych zdjęć motocykla stwórz profesjonalną sesję fotograficzną przeznaczoną do aukcji sprzedażowej.
 
-const IDENTITY = `IDENTITY LOCK (fail the image if broken):
-- Same physical motorcycle as the references: brand, model, color, paint, proportions, stance, equipment.
-- Keep original wheels, tires, bars, mirrors, lights, exhaust, seat, fairings, tank, fasteners, and accessories.
-- Do NOT add/remove/duplicate/relocate parts.
-- Do NOT invent unseen details.
-- Do NOT repair or hide scratches, scuffs, dirt, missing pieces, or wear.`;
+CEL: realistyczne zdjęcia produktowe TEGO SAMEGO motocykla z różnych perspektyw i detali.
 
-const TEXT_LOCK = `TEXT / DECAL LOCK (highest priority):
-- Copy every logo, badge, stripe, vinyl wrap, and printed word letter-for-letter from the references.
-- Exact spelling, glyph shapes, kerning, weight, case, color, outline, scale, and placement.
-- No warped, melted, mirrored, duplicated, or gibberish text.
-- If text is only partly visible in references, keep it partly visible — do not invent missing letters.
-- Wrong typography = failed auction photo. Prefer imperfect paint over wrong letters.`;
+TŁO I STYL:
+- Czyste, jednolite białe tło (#FFFFFF).
+- Jasne, profesjonalne oświetlenie studyjne.
+- Naturalny, delikatny cień pod motocyklem.
+- Fotorealistyczna jakość aparatem — nie render 3D ani ilustracja.
+- Bez dodatkowych przedmiotów, dekoracji, napisów i znaków wodnych.
 
-export function buildShotPrompt(shot: Shot, extraNotes = "", chained = false) {
+NAJWAŻNIEJSZE ZASADY:
+- Zachowaj dokładnie ten sam motocykl co na zdjęciach referencyjnych.
+- Nie zmieniaj marki, modelu, koloru, malowania, kształtu, proporcji ani wyposażenia.
+- Nie dodawaj ani nie usuwaj żadnych elementów.
+- Zachowaj oryginalne felgi, opony, kierownicę, lusterka, lampy i wydech.
+- Nie wymyślaj detali, których nie widać na zdjęciach.
+- Nie poprawiaj ani nie maskuj uszkodzeń.
+- Okleiny, wzory, napisy i rozmieszczenie części (np. wyświetlacz) dopasuj mega dokładnie 1:1.
+
+FORMAT: jedno osobne zdjęcie, proporcje ~3:2, ten sam styl i białe tło.`;
+
+export function buildShotPrompt(
+  shot: Shot,
+  extraNotes = "",
+  chained = false,
+  engine: "gemini" | "astra" | "direct" = "gemini"
+) {
   const notes = extraNotes.trim()
-    ? `\n\nADDITIONAL USER DIRECTION (obey unless it breaks identity/text lock):\n${extraNotes.trim()}`
+    ? `\n\nDODATKOWO OD UŻYTKOWNIKA:\n${extraNotes.trim()}`
     : "";
 
-  if (chained) {
-    return `Edit the previous studio motorcycle photo into a NEW camera angle of the SAME bike.
+  if (engine === "gemini") {
+    if (chained) {
+      return `Teraz wygeneruj TYLKO kadr ${shot.id}/12: ${shot.brief}
 
-SHOT ${shot.id}/12 — ${shot.title}
-Camera: ${shot.camera}.
-Framing: ${shot.framing}.
-Primary focus: ${shot.focus}.
+Ten sam motocykl i te same okleiny/napisy 1:1 jak w poprzednich kadrach tej rozmowy.
+Jedno zdjęcie, białe tło #FFFFFF, fotoreal, bez tekstu na obrazie.${notes}`;
+    }
+    return `${AUCTION_SESSION_BRIEF}
 
-${IDENTITY}
-${TEXT_LOCK}
-${STUDIO}
+Wygeneruj TYLKO kadr ${shot.id}/12: ${shot.brief}
 
-Change ONLY camera angle / framing for this shot. Keep the identical motorcycle, decals, colors, damage, and parts already established in the session.
-Draw ONE still auction photo for this shot only.${notes}`;
+Jedno osobne zdjęcie. Dokładnie dopasuj okleiny i rozmieszczenie części.${notes}`;
   }
 
-  return `Draw ONE photorealistic motorcycle auction listing photo from the attached reference photos of THIS exact bike.
+  // Astra / Direct — też krótko po polsku (ten sam brief, bez ściany EN)
+  if (chained) {
+    return `Edytuj poprzednie studio photo w NOWY kąt tego samego moto.
 
-SHOT ${shot.id}/12 — ${shot.title}
-Camera: ${shot.camera}.
-Framing: ${shot.framing}.
-Primary focus: ${shot.focus}.
+Kadr ${shot.id}/12: ${shot.brief}
+Białe tło #FFFFFF, fotoreal, okleiny 1:1, bez wymyślania detali. Jedno zdjęcie.${notes}`;
+  }
 
-Use the reference photos as ground truth for identity, decals, and parts. Where references disagree, prefer the clearest close-up of that detail.
+  return `${AUCTION_SESSION_BRIEF}
 
-${IDENTITY}
-${TEXT_LOCK}
-${STUDIO}
-
-No watermark, no caption, no UI chrome, no extra logos added by the camera.
-Draw ONE still for this shot only.${notes}`;
+Wygeneruj TYLKO kadr ${shot.id}/12: ${shot.brief}
+Jedno zdjęcie.${notes}`;
 }
 
-/** Extra instruction forced into the Astra Responses turn. */
 export function buildAstraToolInstruction(shot: Shot, chained: boolean) {
   if (chained) {
-    return `Call the image_generation tool now and EDIT the motorcycle from this conversation into shot ${shot.id}/12 (${shot.title}). Keep identity and all decals/lettering identical. White #FFFFFF studio background. Output one JPEG photo only.`;
+    return `Wywołaj tool image_generation i zrób TYLKO kadr ${shot.id}/12 (${shot.title}). Ten sam motocykl i okleiny. Białe tło. Jedno JPEG.`;
   }
-  return `Call the image_generation tool now and DRAW shot ${shot.id}/12 (${shot.title}) of the exact motorcycle in the reference images. Match every decal and letter exactly. White #FFFFFF studio background. Output one JPEG photo only.`;
+  return `Wywołaj tool image_generation i zrób TYLKO kadr ${shot.id}/12 (${shot.title}) dokładnie z referencji. Okleiny 1:1. Białe tło. Jedno JPEG.`;
 }

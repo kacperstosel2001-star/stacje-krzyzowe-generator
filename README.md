@@ -2,7 +2,10 @@
 
 Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową.
 
-**Silnik: GPT-6.3 Astra jako czat** (Responses API + tool `image_generation` **bez** pinowanego sunburst/flare — jak w ChatGPT). Direct `images.edit` tylko w „Zaawansowane”.
+**Silniki (wybór w UI):**
+- **Nano Banana 3** (`gemini-nano-banana-3`) — czat Gemini (`chats.sendMessage`), krótkie polskie prompty jak w Gemini Chat
+- **Astra** (`gpt-6.3-astra`) — czat ChatGPT (Responses + `image_generation`)
+- **Direct** — awaryjny `images.edit` OpenAI
 
 ## Co robi
 
@@ -27,11 +30,13 @@ npm run dev
 - UI: http://localhost:5173  
 - API: http://localhost:8787  
 
-Klucz: [platform.openai.com/api-keys](https://platform.openai.com/api-keys) → `OPENAI_API_KEY` lub pole w UI.
+Klucze w UI albo `.env`:
+- Gemini: [aistudio.google.com](https://aistudio.google.com/apikey) → `GEMINI_API_KEY`
+- OpenAI: [platform.openai.com/api-keys](https://platform.openai.com/api-keys) → `OPENAI_API_KEY`
 
 ## Stack
 
 - React + Vite
-- Express + OpenAI SDK
-- Domyslnie: Responses API (`gpt-6.3-astra` + `image_generation` bez pinowanego modelu pędzla)
-- Jakość: `high` (aukcyjne studio, białe tło)
+- Express + `@google/genai` + OpenAI SDK
+- Domyślnie: Nano Banana 3 jako czat Gemini
+- Prompty: krótki polski brief aukcyjny (bez ściany angielskich „locków”)

@@ -1,9 +1,11 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import dotenv from "dotenv";
 import express from "express";
 import multer from "multer";
+import { GoogleGenAI } from "@google/genai";
 import OpenAI, { toFile } from "openai";
 import {
   SHOTS,
@@ -26,20 +28,38 @@ app.use(express.json({ limit: "2mb" }));
 
 const PORT = Number(process.env.PORT || 8787);
 const DEFAULT_DIRECTOR = "gpt-6.3-astra";
-/** Only used by Direct images.edit fallback — Astra chat omits tool model. */
 const DEFAULT_DIRECT_IMAGE_MODEL = "gpt-image-2.6-sunburst";
+const DEFAULT_GEMINI_MODEL = "gemini-nano-banana-3";
 const MAX_REFS_PER_CALL = 16;
 
-function getApiKey(fromBody?: string) {
-  const key = fromBody?.trim() || process.env.OPENAI_API_KEY?.trim();
+type GeminiChat = ReturnType<InstanceType<typeof GoogleGenAI>["chats"]["create"]>;
+const geminiChats = new Map<
+  string,
+  { chat: GeminiChat; model: string; createdAt: number }
+>();
+
+function pruneGeminiChats() {
+  const maxAge = 2 * 60 * 60 * 1000;
+  const now = Date.now();
+  for (const [id, entry] of geminiChats) {
+    if (now - entry.createdAt > maxAge) geminiChats.delete(id);
+  }
+}
+
+function requireKey(fromBody: string | undefined, envName: string, label: string) {
+  const key = fromBody?.trim() || process.env[envName]?.trim();
   if (!key) {
-    throw Object.assign(new Error("Brak klucza OpenAI API."), { status: 401 });
+    throw Object.assign(new Error(`Brak klucza ${label}.`), { status: 401 });
   }
   return key;
 }
 
-function getClient(apiKey: string) {
+function getOpenAIClient(apiKey: string) {
   return new OpenAI({ apiKey, timeout: 600_000 });
+}
+
+function getGeminiClient(apiKey: string) {
+  return new GoogleGenAI({ apiKey });
 }
 
 function getErrorMessage(error: unknown): string {
@@ -127,12 +147,43 @@ function normalizeImageQuality(model: string, quality: string) {
   return q;
 }
 
+function sizeToAspectRatio(size: string): "3:2" | "2:3" | "1:1" {
+  if (size === "1024x1536") return "2:3";
+  if (size === "1024x1024") return "1:1";
+  return "3:2";
+}
+
+function qualityToGeminiSize(quality: string): "1K" | "2K" | "4K" {
+  if (quality === "low" || quality === "medium") return "1K";
+  if (quality === "max" || quality === "xhigh") return "4K";
+  return "2K";
+}
+
+function extractGeminiImage(response: {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string; inlineData?: { data?: string; mimeType?: string } }> };
+  }>;
+}): { b64: string | null; mimeType: string; text: string } {
+  const parts = response.candidates?.[0]?.content?.parts || [];
+  const texts: string[] = [];
+  let b64: string | null = null;
+  let mimeType = "image/png";
+  for (const part of parts) {
+    if (part.text) texts.push(part.text);
+    if (part.inlineData?.data && !b64) {
+      b64 = part.inlineData.data;
+      mimeType = part.inlineData.mimeType || "image/png";
+    }
+  }
+  return { b64, mimeType, text: texts.join("\n").trim() };
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    provider: "openai-astra-chat",
+    engines: ["gemini", "astra", "direct"],
+    geminiModel: DEFAULT_GEMINI_MODEL,
     director: DEFAULT_DIRECTOR,
-    imageModel: "auto",
   });
 });
 
@@ -143,7 +194,7 @@ app.get("/api/shots", (_req, res) => {
       slug: s.slug,
       title: s.title,
       shortLabel: s.shortLabel,
-      defaultPrompt: buildShotPrompt(s),
+      defaultPrompt: buildShotPrompt(s, "", false, "gemini"),
     })),
   });
 });
@@ -176,6 +227,16 @@ app.post(
         typeof req.body.previousResponseId === "string"
           ? req.body.previousResponseId.trim()
           : "";
+
+      const engineRaw =
+        typeof req.body.engine === "string" && req.body.engine.trim()
+          ? req.body.engine.trim()
+          : "gemini";
+      const engine =
+        engineRaw === "astra" || engineRaw === "direct" || engineRaw === "gemini"
+          ? engineRaw
+          : "gemini";
+
       const chained = Boolean(previousResponseId);
 
       if (!chained && references.length === 0 && !anchor) {
@@ -185,9 +246,6 @@ app.post(
         return;
       }
 
-      const apiKey = getApiKey(
-        typeof req.body.apiKey === "string" ? req.body.apiKey : undefined
-      );
       const styleNotes =
         typeof req.body.styleNotes === "string" ? req.body.styleNotes.trim() : "";
       const customPrompt =
@@ -200,44 +258,170 @@ app.post(
           : DEFAULT_DIRECTOR;
       const requestedModel =
         typeof req.body.model === "string" ? req.body.model.trim() : "";
-      const imageModel =
-        requestedModel &&
-        requestedModel !== "auto" &&
-        requestedModel !== "chatgpt"
-          ? requestedModel
-          : DEFAULT_DIRECT_IMAGE_MODEL;
       const rawQuality =
         typeof req.body.quality === "string" && req.body.quality.trim()
           ? req.body.quality.trim()
           : "high";
-      const quality = normalizeImageQuality(imageModel, rawQuality);
       const size =
         typeof req.body.size === "string" && req.body.size.trim()
           ? req.body.size.trim()
           : "1536x1024";
-      const engine =
-        typeof req.body.engine === "string" && req.body.engine.trim()
-          ? req.body.engine.trim()
-          : "astra";
 
-      const basePrompt = customPrompt || buildShotPrompt(shot, "", chained);
+      const promptEngine =
+        engine === "direct" ? "direct" : engine === "astra" ? "astra" : "gemini";
+      const basePrompt =
+        customPrompt || buildShotPrompt(shot, "", chained, promptEngine);
       const prompt = styleNotes
-        ? `${basePrompt}\n\nADDITIONAL USER DIRECTION (must obey if it does not contradict identity fidelity):\n${styleNotes}`
+        ? `${basePrompt}\n\nDODATKOWO OD UŻYTKOWNIKA:\n${styleNotes}`
         : basePrompt;
 
-      const client = getClient(apiKey);
+      const apiKeyBody =
+        typeof req.body.apiKey === "string" ? req.body.apiKey : undefined;
+
       console.log(
-        `[generate] shot=${shot.id} engine=${engine} director=${director} brush=${
-          engine === "astra" &&
-          (!requestedModel ||
-            requestedModel === "auto" ||
-            requestedModel === "chatgpt")
-            ? "auto"
-            : imageModel
-        } quality=${quality} size=${size} refs=${references.length} chained=${chained}`
+        `[generate] shot=${shot.id} engine=${engine} model=${requestedModel || "default"} quality=${rawQuality} size=${size} refs=${references.length} chained=${chained}`
       );
 
-      // --- Direct Image API (legacy path) ---
+      // ---------- Nano Banana 3 — czat Gemini ----------
+      if (engine === "gemini") {
+        const geminiKey = requireKey(
+          apiKeyBody,
+          "GEMINI_API_KEY",
+          "Gemini API (Nano Banana 3)"
+        );
+        const geminiModel =
+          requestedModel &&
+          requestedModel !== "auto" &&
+          requestedModel !== "chatgpt" &&
+          !requestedModel.startsWith("gpt-")
+            ? requestedModel
+            : DEFAULT_GEMINI_MODEL;
+
+        const ai = getGeminiClient(geminiKey);
+        pruneGeminiChats();
+
+        const aspectRatio = sizeToAspectRatio(size);
+        const imageSize = qualityToGeminiSize(rawQuality);
+        const chatConfig = {
+          responseModalities: ["TEXT", "IMAGE"] as Array<"TEXT" | "IMAGE">,
+          imageConfig: {
+            aspectRatio,
+            imageSize,
+          },
+        };
+
+        type Part =
+          | { text: string }
+          | { inlineData: { mimeType: string; data: string } };
+
+        let sessionId = previousResponseId;
+        let chat = sessionId ? geminiChats.get(sessionId)?.chat : undefined;
+
+        if (!chat) {
+          sessionId = randomUUID();
+          chat = ai.chats.create({
+            model: geminiModel,
+            config: chatConfig,
+          });
+          geminiChats.set(sessionId, {
+            chat,
+            model: geminiModel,
+            createdAt: Date.now(),
+          });
+
+          const message: Part[] = [];
+          const filesForInput = [...references];
+          if (anchor) filesForInput.unshift(anchor);
+          for (const file of filesForInput.slice(0, MAX_REFS_PER_CALL)) {
+            message.push({
+              inlineData: {
+                mimeType: file.mimetype || "image/jpeg",
+                data: file.buffer.toString("base64"),
+              },
+            });
+          }
+          message.push({ text: prompt });
+
+          const response = await chat.sendMessage({
+            message,
+            config: chatConfig,
+          });
+          const extracted = extractGeminiImage(response);
+          if (!extracted.b64) {
+            const detail = extracted.text
+              ? ` Gemini: ${extracted.text.slice(0, 400)}`
+              : "";
+            res.status(502).json({
+              error: `Nano Banana 3 nie zwróciło obrazu.${detail}`,
+            });
+            return;
+          }
+
+          res.json({
+            shotId: shot.id,
+            title: shot.title,
+            slug: shot.slug,
+            imageBase64: extracted.b64,
+            mimeType: extracted.mimeType,
+            prompt,
+            chained: false,
+            referencesUsed: Math.min(
+              references.length + (anchor ? 1 : 0),
+              MAX_REFS_PER_CALL
+            ),
+            model: geminiModel,
+            director: null,
+            responseId: sessionId,
+            engine: "gemini",
+          });
+          return;
+        }
+
+        // Follow-up in the same Gemini chat (jak w aplikacji Gemini)
+        const response = await chat.sendMessage({
+          message: prompt,
+          config: chatConfig,
+        });
+        const extracted = extractGeminiImage(response);
+        if (!extracted.b64) {
+          const detail = extracted.text
+            ? ` Gemini: ${extracted.text.slice(0, 400)}`
+            : "";
+          res.status(502).json({
+            error: `Nano Banana 3 nie zwróciło obrazu.${detail}`,
+          });
+          return;
+        }
+
+        res.json({
+          shotId: shot.id,
+          title: shot.title,
+          slug: shot.slug,
+          imageBase64: extracted.b64,
+          mimeType: extracted.mimeType,
+          prompt,
+          chained: true,
+          referencesUsed: 0,
+          model: geminiModel,
+          director: null,
+          responseId: sessionId,
+          engine: "gemini",
+        });
+        return;
+      }
+
+      // ---------- OpenAI paths ----------
+      const openaiKey = requireKey(apiKeyBody, "OPENAI_API_KEY", "OpenAI API");
+      const client = getOpenAIClient(openaiKey);
+      const imageModel =
+        requestedModel &&
+        requestedModel !== "auto" &&
+        requestedModel !== "chatgpt" &&
+        !requestedModel.startsWith("gemini")
+          ? requestedModel
+          : DEFAULT_DIRECT_IMAGE_MODEL;
+      const quality = normalizeImageQuality(imageModel, rawQuality);
+
       if (engine === "direct") {
         const imageFiles = [];
         if (anchor) {
@@ -289,7 +473,7 @@ app.post(
         return;
       }
 
-      // --- Astra + image_generation tool (ChatGPT-style) ---
+      // Astra as chat
       const content: Array<
         | { type: "input_text"; text: string }
         | { type: "input_image"; detail: "high"; image_url: string }
@@ -302,7 +486,6 @@ ${buildAstraToolInstruction(shot, chained)}`,
         },
       ];
 
-      // First turn (or force-fresh): send references. Follow-ups reuse conversation state.
       if (!chained) {
         const filesForInput = [...references];
         if (anchor) filesForInput.unshift(anchor);
@@ -316,9 +499,6 @@ ${buildAstraToolInstruction(shot, chained)}`,
         }
       }
 
-      // ChatGPT-style: Astra chat + bare image_generation tool (NO pinned sunburst/flare).
-      // Platform picks the brush; we only pin auction-safe output options + complexity
-      // (so Astra's xhigh/max reasoning is not inherited as invalid image complexity).
       const imageTool: Record<string, unknown> = {
         type: "image_generation",
         action: chained ? "edit" : "auto",
@@ -328,11 +508,11 @@ ${buildAstraToolInstruction(shot, chained)}`,
         size,
         complexity: "high",
       };
-      // Optional override only when advanced UI sends an explicit brush model.
       if (
         requestedModel &&
         requestedModel !== "auto" &&
-        requestedModel !== "chatgpt"
+        requestedModel !== "chatgpt" &&
+        !requestedModel.startsWith("gemini")
       ) {
         imageTool.model = requestedModel;
       }
@@ -349,7 +529,6 @@ ${buildAstraToolInstruction(shot, chained)}`,
         ],
         tools: [imageTool as never],
         tool_choice: { type: "image_generation" },
-        // Do not set reasoning.effort — ChatGPT-like defaults for Astra chat.
       });
 
       const extracted = extractImageFromResponse(
@@ -365,21 +544,22 @@ ${buildAstraToolInstruction(shot, chained)}`,
           ? ` Astra: ${extracted.assistantText.slice(0, 400)}`
           : "";
         res.status(502).json({
-          error: `Astra nie zwróciło obrazu.${detail} Sprawdź dostęp do gpt-6.3-astra / image models albo użyj silnika Direct.`,
+          error: `Astra nie zwróciło obrazu.${detail}`,
         });
         return;
       }
-      const b64 = extracted.b64;
 
       res.json({
         shotId: shot.id,
         title: shot.title,
         slug: shot.slug,
-        imageBase64: b64,
+        imageBase64: extracted.b64,
         mimeType: "image/jpeg",
         prompt,
         chained,
-        referencesUsed: chained ? 0 : Math.min(references.length + (anchor ? 1 : 0), MAX_REFS_PER_CALL),
+        referencesUsed: chained
+          ? 0
+          : Math.min(references.length + (anchor ? 1 : 0), MAX_REFS_PER_CALL),
         model: (imageTool.model as string) || "auto",
         director,
         responseId: response.id,
@@ -400,7 +580,6 @@ ${buildAstraToolInstruction(shot, chained)}`,
   }
 );
 
-// Production / published app: serve Vite build from ../web/dist
 const webDist = path.resolve(__dirname, "../../web/dist");
 app.use(express.static(webDist));
 app.get(/^(?!\/api).*/, (_req, res, next) => {

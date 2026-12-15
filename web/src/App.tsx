@@ -8,7 +8,11 @@ import {
   type ShotResult,
 } from "./shots";
 
-const STORAGE_KEY = "moto-openai-key";
+const STORAGE_OPENAI = "moto-openai-key";
+const STORAGE_GEMINI = "moto-gemini-key";
+const STORAGE_ENGINE = "moto-engine";
+
+type Engine = "gemini" | "astra" | "direct";
 
 function emptyResults(shots: { id: number }[]): Record<number, ShotResult> {
   return Object.fromEntries(
@@ -21,16 +25,26 @@ export default function App() {
     FALLBACK_SHOTS.map((s) => ({ ...s, defaultPrompt: "" }))
   );
   const [prompts, setPrompts] = useState<Record<number, string>>({});
-  const [apiKey, setApiKey] = useState(
-    () => localStorage.getItem(STORAGE_KEY) || ""
+  const [engine, setEngineState] = useState<Engine>(() => {
+    const saved = localStorage.getItem(STORAGE_ENGINE);
+    return saved === "astra" || saved === "direct" || saved === "gemini"
+      ? saved
+      : "gemini";
+  });
+  const [openaiKey, setOpenaiKey] = useState(
+    () => localStorage.getItem(STORAGE_OPENAI) || ""
   );
+  const [geminiKey, setGeminiKey] = useState(
+    () => localStorage.getItem(STORAGE_GEMINI) || ""
+  );
+  const apiKey = engine === "gemini" ? geminiKey : openaiKey;
   const [styleNotes, setStyleNotes] = useState(
-    "Auction studio photo on pure white #FFFFFF. Photoreal camera, not CGI. Copy every decal and letter 1:1 from references — no warped/gibberish text. Do not repair damage. Same bike only."
+    "Dokładnie dopasuj okleiny i napisy 1:1. Nie wymyślaj detali. Nie naprawiaj uszkodzeń."
   );
-  // Always Astra chat (like ChatGPT). Direct + brush override are emergency-only.
-  const [engine, setEngine] = useState<"astra" | "direct">("astra");
   const [director] = useState("gpt-6.3-astra");
-  const [model, setModel] = useState("auto");
+  const [model, setModel] = useState(() =>
+    engine === "gemini" ? "gemini-nano-banana-3" : "auto"
+  );
   const [quality, setQuality] = useState("high");
   const [size, setSize] = useState("1536x1024");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -106,10 +120,27 @@ export default function App() {
   const selected = shots.find((s) => s.id === selectedId) || shots[0];
   const selectedResult = results[selected?.id ?? 1];
 
+  function setEngine(next: Engine) {
+    setEngineState(next);
+    localStorage.setItem(STORAGE_ENGINE, next);
+    setModel(next === "gemini" ? "gemini-nano-banana-3" : "auto");
+    // Nowa sesja przy zmianie silnika
+    sessionResponseRef.current = null;
+    setSessionResponseId(null);
+    lastAnchorRef.current = null;
+    setLastAnchorUrl(null);
+  }
+
   function persistKey(value: string) {
-    setApiKey(value);
-    if (value.trim()) localStorage.setItem(STORAGE_KEY, value.trim());
-    else localStorage.removeItem(STORAGE_KEY);
+    if (engine === "gemini") {
+      setGeminiKey(value);
+      if (value.trim()) localStorage.setItem(STORAGE_GEMINI, value.trim());
+      else localStorage.removeItem(STORAGE_GEMINI);
+    } else {
+      setOpenaiKey(value);
+      if (value.trim()) localStorage.setItem(STORAGE_OPENAI, value.trim());
+      else localStorage.removeItem(STORAGE_OPENAI);
+    }
   }
 
   function addReferences(files: FileList | File[] | null) {
@@ -159,7 +190,13 @@ export default function App() {
     signal?: AbortSignal,
     opts?: { forceFresh?: boolean }
   ) {
-    if (!apiKey.trim()) throw new Error("Wklej klucz OpenAI API.");
+    if (!apiKey.trim()) {
+      throw new Error(
+        engine === "gemini"
+          ? "Wklej klucz Gemini API."
+          : "Wklej klucz OpenAI API."
+      );
+    }
     if (!referenceFiles.length) {
       throw new Error("Wgraj zdjęcia referencyjne motocykla.");
     }
@@ -168,7 +205,10 @@ export default function App() {
     let anchorFile: File | null = null;
     let previousResponseId: string | undefined;
     if (!forceFresh) {
-      if (engine === "astra" && sessionResponseRef.current) {
+      if (
+        (engine === "astra" || engine === "gemini") &&
+        sessionResponseRef.current
+      ) {
         previousResponseId = sessionResponseRef.current;
       } else if (lastAnchorRef.current) {
         anchorFile = await dataUrlToFile(
@@ -238,7 +278,11 @@ export default function App() {
 
   async function handleGenerateAll() {
     if (!apiKey.trim()) {
-      setGlobalError("Wklej klucz OpenAI API.");
+      setGlobalError(
+        engine === "gemini"
+          ? "Wklej klucz Gemini API."
+          : "Wklej klucz OpenAI API."
+      );
       return;
     }
     if (!referenceFiles.length) {
@@ -345,11 +389,17 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <p className="brand-kicker">Silnik: GPT-6.3 Astra · czat</p>
+          <p className="brand-kicker">
+            {engine === "gemini"
+              ? "Nano Banana 3 · czat Gemini"
+              : engine === "astra"
+                ? "GPT-6.3 Astra · czat"
+                : "Direct images.edit"}
+          </p>
           <h1>Moto Auction Studio</h1>
           <p>
-            Jak w ChatGPT: rozmawiasz z Astrą w jednej sesji Responses — bez
-            pinowania sunburst/flare. Astra sama woła image_generation.
+            Krótkie polskie prompty jak w Gemini Chat. Wybierz silnik: Nano
+            Banana 3 albo Astra. Kadry idą w jednej sesji czatu.
           </p>
         </div>
         <div className="top-actions">
@@ -383,18 +433,21 @@ export default function App() {
           <h2>Ustawienia</h2>
 
           <div className="field">
-            <label htmlFor="apiKey">Klucz OpenAI API</label>
+            <label htmlFor="apiKey">
+              {engine === "gemini" ? "Klucz Gemini API" : "Klucz OpenAI API"}
+            </label>
             <input
               id="apiKey"
               type="password"
               autoComplete="off"
-              placeholder="sk-..."
+              placeholder={engine === "gemini" ? "AIza..." : "sk-..."}
               value={apiKey}
               onChange={(e) => persistKey(e.target.value)}
             />
             <p className="hint">
-              Klucz z platform.openai.com. Zostaje w przeglądarce i idzie tylko
-              do lokalnego serwera.
+              {engine === "gemini"
+                ? "Klucz z aistudio.google.com — zostaje w przeglądarce."
+                : "Klucz z platform.openai.com — zostaje w przeglądarce."}
             </p>
           </div>
 
@@ -454,11 +507,43 @@ export default function App() {
             ) : null}
             {referenceFiles.length > 0 ? (
               <p className="hint">
-                Max {MAX_REFERENCES_PER_REQUEST} zdjęć. W trybie Astra kolejne
-                kadry idą w sesji Responses
-                {sessionResponseId ? " · sesja aktywna" : lastAnchorUrl ? " · kotwica aktywna" : ""}.
+                Max {MAX_REFERENCES_PER_REQUEST} zdjęć.
+                {sessionResponseId
+                  ? " · sesja czatu aktywna"
+                  : lastAnchorUrl
+                    ? " · kotwica aktywna"
+                    : ""}
               </p>
             ) : null}
+          </div>
+
+          <div className="field">
+            <label htmlFor="engine">Silnik</label>
+            <select
+              id="engine"
+              value={engine}
+              onChange={(e) => setEngine(e.target.value as Engine)}
+            >
+              <option value="gemini">Nano Banana 3 (czat Gemini)</option>
+              <option value="astra">Astra (czat ChatGPT)</option>
+              <option value="direct">Direct images.edit (OpenAI)</option>
+            </select>
+            <div className="engine-badge" style={{ marginTop: "0.55rem" }}>
+              <strong>
+                {engine === "gemini"
+                  ? "Nano Banana 3"
+                  : engine === "astra"
+                    ? "Astra czat"
+                    : "Direct"}
+              </strong>
+              <span>
+                {engine === "gemini"
+                  ? "gemini-nano-banana-3 · chat.sendMessage jak w Gemini"
+                  : engine === "astra"
+                    ? "gpt-6.3-astra · Responses + image_generation"
+                    : "images.edit bez czatu"}
+              </span>
+            </div>
           </div>
 
           <div className="field">
@@ -467,22 +552,10 @@ export default function App() {
               id="styleNotes"
               value={styleNotes}
               onChange={(e) => setStyleNotes(e.target.value)}
-              rows={4}
+              rows={3}
             />
             <p className="hint">
-              Dopisek doklejany do promptu każdego kadru (także po Twojej edycji).
-            </p>
-          </div>
-
-          <div className="field">
-            <label>Silnik</label>
-            <div className="engine-badge">
-              <strong>Astra jako czat</strong>
-              <span>gpt-6.3-astra · Responses · bez pinowanego sunburst</span>
-            </div>
-            <p className="hint">
-              Dokładnie jak ChatGPT: Astra prowadzi rozmowę i sama generuje
-              zdjęcie. Nie wybieramy osobnego „pędzla” sunburst.
+              Krótki dopisek — nie pisz tu całego briefu (jest już w promptach).
             </p>
           </div>
 
@@ -494,10 +567,10 @@ export default function App() {
                 value={quality}
                 onChange={(e) => setQuality(e.target.value)}
               >
-                <option value="high">high</option>
-                <option value="medium">medium</option>
-                <option value="low">low</option>
-                <option value="auto">auto</option>
+                <option value="high">high / 2K</option>
+                <option value="medium">medium / 1K</option>
+                <option value="low">low / 1K</option>
+                <option value="xhigh">xhigh / 4K</option>
               </select>
             </div>
             <div className="field">
@@ -507,9 +580,9 @@ export default function App() {
                 value={size}
                 onChange={(e) => setSize(e.target.value)}
               >
-                <option value="1536x1024">1536×1024 (~3:2)</option>
-                <option value="1024x1536">1024×1536 (pion)</option>
-                <option value="1024x1024">1024×1024</option>
+                <option value="1536x1024">~3:2 (aukcja)</option>
+                <option value="1024x1536">~2:3 (pion)</option>
+                <option value="1024x1024">1:1</option>
               </select>
             </div>
           </div>
@@ -519,31 +592,34 @@ export default function App() {
             open={showAdvanced}
             onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}
           >
-            <summary>Zaawansowane (awaryjne)</summary>
+            <summary>Zaawansowane (model)</summary>
             <div className="field">
-              <label htmlFor="engine">Tryb awaryjny</label>
-              <select
-                id="engine"
-                value={engine}
-                onChange={(e) => setEngine(e.target.value as "astra" | "direct")}
-              >
-                <option value="astra">Astra (domyślnie)</option>
-                <option value="direct">Direct images.edit — bez Astry</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="model">Nadpisz pędzel (zwykle zostaw auto)</label>
+              <label htmlFor="model">Model</label>
               <select
                 id="model"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
               >
-                <option value="auto">auto — jak ChatGPT (zalecane)</option>
-                <option value="chatgpt-image-latest">chatgpt-image-latest</option>
-                <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</option>
-                <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
-                <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
-                <option value="gpt-image-2.5-flare">gpt-image-2.5-flare</option>
+                {engine === "gemini" ? (
+                  <>
+                    <option value="gemini-nano-banana-3">
+                      gemini-nano-banana-3
+                    </option>
+                    <option value="gemini-3-pro-image-preview">
+                      gemini-3-pro-image-preview (Pro)
+                    </option>
+                    <option value="gemini-2.5-flash-image">
+                      gemini-2.5-flash-image
+                    </option>
+                  </>
+                ) : (
+                  <>
+                    <option value="auto">auto (Astra)</option>
+                    <option value="chatgpt-image-latest">chatgpt-image-latest</option>
+                    <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</option>
+                    <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
+                  </>
+                )}
               </select>
             </div>
           </details>
@@ -641,16 +717,15 @@ export default function App() {
                   <p className="hint engine-meta">
                     Silnik:{" "}
                     <strong>
-                      {selectedResult.engine === "direct"
-                        ? "DIRECT"
-                        : "ASTRA CZAT"}
+                      {selectedResult.engine === "gemini"
+                        ? "NANO BANANA 3"
+                        : selectedResult.engine === "direct"
+                          ? "DIRECT"
+                          : "ASTRA CZAT"}
                     </strong>
-                    {selectedResult.director
-                      ? ` · ${selectedResult.director}`
+                    {selectedResult.model
+                      ? ` · ${selectedResult.model}`
                       : ""}
-                    {selectedResult.model && selectedResult.model !== "auto"
-                      ? ` · pędzel ${selectedResult.model}`
-                      : " · pędzel auto"}
                   </p>
                 ) : null}
 

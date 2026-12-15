@@ -5,7 +5,7 @@ export type GeneratePayload = {
   customPrompt: string;
   model: string;
   director: string;
-  engine: "astra" | "direct";
+  engine: "gemini" | "astra" | "direct";
   quality: string;
   size: string;
   referenceFiles: File[];
@@ -127,7 +127,7 @@ export async function generateShot(
     form.append("previousResponseId", payload.previousResponseId.trim());
   }
 
-  // Astra follow-ups reuse conversation — skip heavy re-upload.
+  // Chat engines reuse conversation — skip heavy re-upload on follow-ups.
   if (!chained || payload.engine === "direct") {
     const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
     const compressed = await Promise.all(selected.map(compressReference));
