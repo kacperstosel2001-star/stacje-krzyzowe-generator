@@ -14,7 +14,7 @@ dotenv.config();
 const app = express();
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024, files: 14 },
+  limits: { fileSize: 20 * 1024 * 1024, files: 30 },
 });
 
 app.use(cors());
@@ -97,7 +97,7 @@ app.get("/api/shots", (_req, res) => {
   });
 });
 
-app.post("/api/generate", upload.array("references", 14), async (req, res) => {
+app.post("/api/generate", upload.array("references", 30), async (req, res) => {
   try {
     const shotId = Number(req.body.shotId);
     const shot = SHOTS.find((s) => s.id === shotId);

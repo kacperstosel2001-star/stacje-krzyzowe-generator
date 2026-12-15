@@ -4,7 +4,7 @@ Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję spr
 
 ## Co robi
 
-- wgrywasz **zdjęcia referencyjne** tego samego motocykla (do 14)
+- wgrywasz **zdjęcia referencyjne** tego samego motocykla (do 30)
 - podpinasz klucz Gemini (Paid Tier)
 - generujesz pełną sesję 12 kadrów albo pojedyncze ujęcia
 - każdy kadr ma **edytowalny prompt**
