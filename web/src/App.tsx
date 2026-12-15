@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import { fetchShots, generateShot, MAX_REFERENCES_PER_REQUEST } from "./api";
+import { dataUrlToFile, fetchShots, generateShot, MAX_REFERENCES_PER_REQUEST } from "./api";
 import {
   FALLBACK_SHOTS,
   type ShotMeta,
   type ShotResult,
 } from "./shots";
 
-const STORAGE_KEY = "moto-gemini-key";
+const STORAGE_KEY = "moto-openai-key";
 
 function emptyResults(shots: { id: number }[]): Record<number, ShotResult> {
   return Object.fromEntries(
@@ -27,14 +27,11 @@ export default function App() {
   const [styleNotes, setStyleNotes] = useState(
     "Sesja aukcyjna: białe tło #FFFFFF, studio, fotorealizm. Okleiny i napisy 1:1 z referencji (bez zniekształceń i wymyślonych liter). Nie poprawiaj uszkodzeń."
   );
-  const [model, setModel] = useState("gemini-3-pro-image");
-  const [thinkingLevel, setThinkingLevel] = useState("high");
-  const [aspectRatio, setAspectRatio] = useState("4:3");
-  const [imageSize, setImageSize] = useState("2K");
-  const [sessionInteractionId, setSessionInteractionId] = useState<string | null>(
-    null
-  );
-  const sessionIdRef = useRef<string | null>(null);
+  const [model, setModel] = useState("gpt-image-2.6-sunburst");
+  const [quality, setQuality] = useState("xhigh");
+  const [size, setSize] = useState("1536x1024");
+  const [lastAnchorUrl, setLastAnchorUrl] = useState<string | null>(null);
+  const lastAnchorRef = useRef<string | null>(null);
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [referencePreviews, setReferencePreviews] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -53,8 +50,8 @@ export default function App() {
   }, [results]);
 
   useEffect(() => {
-    sessionIdRef.current = sessionInteractionId;
-  }, [sessionInteractionId]);
+    lastAnchorRef.current = lastAnchorUrl;
+  }, [lastAnchorUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,14 +149,19 @@ export default function App() {
     signal?: AbortSignal,
     opts?: { forceFresh?: boolean }
   ) {
-    if (!apiKey.trim()) throw new Error("Wklej klucz Gemini API.");
+    if (!apiKey.trim()) throw new Error("Wklej klucz OpenAI API.");
     if (!referenceFiles.length) {
       throw new Error("Wgraj zdjęcia referencyjne motocykla.");
     }
 
     const forceFresh = Boolean(opts?.forceFresh);
-    const previousInteractionId =
-      !forceFresh && sessionIdRef.current ? sessionIdRef.current : undefined;
+    let anchorFile: File | null = null;
+    if (!forceFresh && lastAnchorRef.current) {
+      anchorFile = await dataUrlToFile(
+        lastAnchorRef.current,
+        `anchor-shot.jpg`
+      );
+    }
 
     patchResult(shotId, { status: "running", error: undefined });
     setActiveId(shotId);
@@ -171,21 +173,17 @@ export default function App() {
         styleNotes,
         customPrompt: prompts[shotId] || "",
         model,
-        thinkingLevel,
-        aspectRatio,
-        imageSize,
+        quality,
+        size,
         referenceFiles,
-        previousInteractionId,
+        anchorFile,
       },
       signal
     );
 
-    if (data.interactionId) {
-      sessionIdRef.current = data.interactionId;
-      setSessionInteractionId(data.interactionId);
-    }
-
     const url = `data:${data.mimeType};base64,${data.imageBase64}`;
+    lastAnchorRef.current = url;
+    setLastAnchorUrl(url);
     patchResult(shotId, {
       status: "done",
       imageUrl: url,
@@ -214,7 +212,7 @@ export default function App() {
 
   async function handleGenerateAll() {
     if (!apiKey.trim()) {
-      setGlobalError("Wklej klucz Gemini API.");
+      setGlobalError("Wklej klucz OpenAI API.");
       return;
     }
     if (!referenceFiles.length) {
@@ -226,9 +224,8 @@ export default function App() {
     setRunningAll(true);
     const controller = new AbortController();
     abortRef.current = controller;
-    // Nowa sesja łańcuchowa — jak czat Gemini: 1. kadr z referencjami, kolejne lekkie.
-    sessionIdRef.current = null;
-    setSessionInteractionId(null);
+    lastAnchorRef.current = null;
+    setLastAnchorUrl(null);
 
     setResults((prev) => {
       const next = { ...prev };
@@ -248,14 +245,13 @@ export default function App() {
         setSelectedId(shot.id);
         try {
           await runOne(shot.id, controller.signal);
-          // Krótka przerwa między kadrami — mniej Failed to fetch.
-          await new Promise((r) => setTimeout(r, 800));
+          await new Promise((r) => setTimeout(r, 600));
         } catch (error) {
           if ((error as Error).name === "AbortError") break;
           const message = (error as Error).message || "Błąd generowania";
           patchResult(shot.id, { status: "error", error: message });
           setGlobalError(`Kadr ${shot.id}: ${message}`);
-          break; // stop on first failure so chain stays consistent
+          break;
         }
       }
     } finally {
@@ -284,8 +280,8 @@ export default function App() {
     handleStop();
     setResults(emptyResults(shots));
     setGlobalError(null);
-    sessionIdRef.current = null;
-    setSessionInteractionId(null);
+    lastAnchorRef.current = null;
+    setLastAnchorUrl(null);
   }
 
   async function downloadAll() {
@@ -319,11 +315,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <p className="brand-kicker">Nano Banana Pro · Gemini</p>
+          <p className="brand-kicker">GPT Image 2.6 · OpenAI</p>
           <h1>Moto Auction Studio</h1>
           <p>
-            Generuj kadry pojedynczo jak w czacie Gemini: pierwszy z referencjami,
-            kolejne w tej samej sesji — ostrzejsze napisy i okleiny.
+            Generuj kadry pojedynczo: referencje + poprzedni kadr jako kotwica
+            tożsamości motocykla. Domyślnie mocny gpt-image-2.6-sunburst.
           </p>
         </div>
         <div className="top-actions">
@@ -357,17 +353,17 @@ export default function App() {
           <h2>Ustawienia</h2>
 
           <div className="field">
-            <label htmlFor="apiKey">Klucz Gemini API</label>
+            <label htmlFor="apiKey">Klucz OpenAI API</label>
             <input
               id="apiKey"
               type="password"
               autoComplete="off"
-              placeholder="AIza..."
+              placeholder="sk-..."
               value={apiKey}
               onChange={(e) => persistKey(e.target.value)}
             />
             <p className="hint">
-              Paid Tier z AI Studio. Klucz zostaje w przeglądarce i idzie tylko
+              Klucz z platform.openai.com. Zostaje w przeglądarce i idzie tylko
               do lokalnego serwera.
             </p>
           </div>
@@ -398,7 +394,7 @@ export default function App() {
               />
               <div className="dropzone-empty">
                 <strong>Upuść zdjęcia tego samego moto</strong>
-                <span>Na 1. kadr: max 8 najlepszych (okleiny/napisy z bliska)</span>
+                <span>Ustaw na początku zdjęcia z okleinami/napisami (max 16)</span>
               </div>
             </div>
             {referencePreviews.length > 0 ? (
@@ -428,10 +424,9 @@ export default function App() {
             ) : null}
             {referenceFiles.length > 0 ? (
               <p className="hint">
-                Pierwszy kadr bierze max {MAX_REFERENCES_PER_REQUEST} pierwszych
-                zdjęć (ustaw te z napisami/okleinami na początku). Kolejne kadry
-                idą łańcuchem sesji bez ponownego uploadu
-                {sessionInteractionId ? " · sesja aktywna" : ""}.
+                Bierze max {MAX_REFERENCES_PER_REQUEST} pierwszych zdjęć. Kolejne
+                kadry dokładają poprzedni wynik jako kotwicę tożsamości
+                {lastAnchorUrl ? " · kotwica aktywna" : ""}.
               </p>
             ) : null}
           </div>
@@ -456,53 +451,42 @@ export default function App() {
               value={model}
               onChange={(e) => setModel(e.target.value)}
             >
-              <option value="gemini-3-pro-image">
-                gemini-3-pro-image (napisy / Pro)
+              <option value="gpt-image-2.6-sunburst">
+                gpt-image-2.6-sunburst (mocny)
               </option>
-              <option value="gemini-nano-banana-3">nano-banana-3</option>
-              <option value="gemini-nano-banana-2.1">nano-banana-2.1</option>
+              <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
+              <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
+              <option value="gpt-image-2.5-flare">gpt-image-2.5-flare</option>
+              <option value="gpt-image-2">gpt-image-2</option>
             </select>
           </div>
 
           <div className="row-2">
             <div className="field">
-              <label htmlFor="thinking">Thinking</label>
+              <label htmlFor="quality">Jakość</label>
               <select
-                id="thinking"
-                value={thinkingLevel}
-                onChange={(e) => setThinkingLevel(e.target.value)}
+                id="quality"
+                value={quality}
+                onChange={(e) => setQuality(e.target.value)}
               >
+                <option value="xhigh">xhigh (najmocniejsza)</option>
                 <option value="high">high</option>
                 <option value="medium">medium</option>
-                <option value="minimal">minimal</option>
+                <option value="low">low</option>
               </select>
             </div>
             <div className="field">
-              <label htmlFor="aspect">Proporcje</label>
+              <label htmlFor="size">Format</label>
               <select
-                id="aspect"
-                value={aspectRatio}
-                onChange={(e) => setAspectRatio(e.target.value)}
+                id="size"
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
               >
-                <option value="4:3">4:3</option>
-                <option value="3:2">3:2</option>
-                <option value="16:9">16:9</option>
-                <option value="1:1">1:1</option>
+                <option value="1536x1024">1536×1024 (~3:2)</option>
+                <option value="1024x1536">1024×1536 (pion)</option>
+                <option value="1024x1024">1024×1024</option>
               </select>
             </div>
-          </div>
-
-          <div className="field">
-            <label htmlFor="size">Rozdzielczość</label>
-            <select
-              id="size"
-              value={imageSize}
-              onChange={(e) => setImageSize(e.target.value)}
-            >
-              <option value="1K">1K (~0.03 USD/zdj.)</option>
-              <option value="2K">2K (~0.05 USD/zdj.)</option>
-              <option value="4K">4K (~0.11 USD/zdj.)</option>
-            </select>
           </div>
 
           <div className="progress-block">
@@ -578,8 +562,8 @@ export default function App() {
                     {String(selected.id).padStart(2, "0")}. {selected.title}
                   </h2>
                   <p>
-                    Edytuj prompt tego kadru przed generowaniem. Każde zdjęcie
-                    lecimy osobno.
+                    Edytuj prompt i generuj pojedynczo. Po 1. kadrze następne
+                    dostają go jako kotwicę tożsamości.
                   </p>
                 </div>
 
@@ -606,9 +590,9 @@ export default function App() {
                     onClick={() => handleGenerateOne(selected.id, false)}
                   >
                     {selectedResult?.imageUrl
-                      ? "Ponów w sesji"
-                      : sessionInteractionId
-                        ? "Generuj w sesji"
+                      ? "Ponów + kotwica"
+                      : lastAnchorUrl
+                        ? "Generuj + kotwica"
                         : "Generuj ten kadr"}
                   </button>
                   <button

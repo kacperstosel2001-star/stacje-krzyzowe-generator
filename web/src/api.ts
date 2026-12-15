@@ -4,11 +4,11 @@ export type GeneratePayload = {
   styleNotes: string;
   customPrompt: string;
   model: string;
-  thinkingLevel: string;
-  aspectRatio: string;
-  imageSize: string;
+  quality: string;
+  size: string;
   referenceFiles: File[];
-  previousInteractionId?: string;
+  /** Previous studio frame as identity anchor (optional). */
+  anchorFile?: File | null;
 };
 
 export type GenerateResponse = {
@@ -18,9 +18,9 @@ export type GenerateResponse = {
   imageBase64: string;
   mimeType: string;
   prompt: string;
-  interactionId?: string;
   chained?: boolean;
   referencesUsed?: number;
+  model?: string;
 };
 
 export type ShotListResponse = {
@@ -33,15 +33,15 @@ export type ShotListResponse = {
   }>;
 };
 
-/** Keep first-turn uploads light — Pro Image + high thinking is heavy enough. */
-export const MAX_REFERENCES_PER_REQUEST = 8;
+/** OpenAI GPT Image edit accepts up to 16 images. */
+export const MAX_REFERENCES_PER_REQUEST = 16;
 
 async function compressReference(file: File): Promise<File> {
   if (!file.type.startsWith("image/")) return file;
-  if (file.size < 700_000) return file;
+  if (file.size < 900_000) return file;
 
   const bitmap = await createImageBitmap(file);
-  const maxSide = 1600;
+  const maxSide = 2048;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -58,12 +58,18 @@ async function compressReference(file: File): Promise<File> {
   bitmap.close();
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.8)
+    canvas.toBlob(resolve, "image/jpeg", 0.88)
   );
   if (!blob || blob.size >= file.size) return file;
 
   const name = file.name.replace(/\.\w+$/, "") + ".jpg";
   return new File([blob], name, { type: "image/jpeg" });
+}
+
+async function dataUrlToFile(dataUrl: string, name: string): Promise<File> {
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  return new File([blob], name, { type: blob.type || "image/jpeg" });
 }
 
 function networkErrorMessage(error: unknown): string {
@@ -76,7 +82,7 @@ function networkErrorMessage(error: unknown): string {
     message.includes("Load failed") ||
     message.includes("network")
   ) {
-    return "Połączenie zerwane (Failed to fetch). Generuj kadry pojedynczo — po 1. kadrze kolejne idą lekkim łańcuchem sesji, bez ponownego uploadu. Odśwież i spróbuj ponownie.";
+    return "Połączenie zerwane (Failed to fetch). Generuj kadry pojedynczo, odśwież stronę i spróbuj ponownie. Przy wielu dużych referencjach zostaw max 8–12 ostrych zdjęć.";
   }
   return message || "Błąd sieci";
 }
@@ -102,26 +108,24 @@ export async function generateShot(
   payload: GeneratePayload,
   signal?: AbortSignal
 ): Promise<GenerateResponse> {
-  const chained = Boolean(payload.previousInteractionId?.trim());
   const form = new FormData();
   form.append("shotId", String(payload.shotId));
   form.append("apiKey", payload.apiKey);
   form.append("styleNotes", payload.styleNotes);
   form.append("customPrompt", payload.customPrompt);
   form.append("model", payload.model);
-  form.append("thinkingLevel", payload.thinkingLevel);
-  form.append("aspectRatio", payload.aspectRatio);
-  form.append("imageSize", payload.imageSize);
-  if (payload.previousInteractionId?.trim()) {
-    form.append("previousInteractionId", payload.previousInteractionId.trim());
+  form.append("quality", payload.quality);
+  form.append("size", payload.size);
+
+  const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
+  const compressed = await Promise.all(selected.map(compressReference));
+  for (const file of compressed) {
+    form.append("references", file);
   }
 
-  if (!chained) {
-    const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
-    const compressed = await Promise.all(selected.map(compressReference));
-    for (const file of compressed) {
-      form.append("references", file);
-    }
+  if (payload.anchorFile) {
+    const anchor = await compressReference(payload.anchorFile);
+    form.append("anchor", anchor);
   }
 
   let lastError: unknown;
@@ -156,3 +160,5 @@ export async function generateShot(
 
   throw new Error(networkErrorMessage(lastError));
 }
+
+export { dataUrlToFile };

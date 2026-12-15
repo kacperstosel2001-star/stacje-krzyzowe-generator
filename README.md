@@ -1,12 +1,12 @@
 # Moto Auction Studio
 
-Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową przez **Gemini Nano Banana Pro** (`gemini-3-pro-image`).
+Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową przez **OpenAI GPT Image** (`gpt-image-2.6-sunburst`).
 
 ## Co robi
 
-- wgrywasz **zdjęcia referencyjne** tego samego motocykla (do 30; na 1. kadr idzie max 8)
-- podpinasz klucz Gemini (Paid Tier)
-- generujesz **pojedynczo w sesji** (jak czat Gemini): 1. kadr z referencjami, kolejne przez `previous_interaction_id`
+- wgrywasz **zdjęcia referencyjne** tego samego motocykla (do 30; na request idzie max 16)
+- podpinasz klucz OpenAI
+- generujesz **pojedynczo**: referencje + poprzedni kadr jako kotwica tożsamości
 - każdy kadr ma **edytowalny prompt** z twardym lockiem napisów/oklein
 - pobierasz ZIP ze wszystkimi gotowymi JPG
 
@@ -40,12 +40,12 @@ npm run dev
 - UI: http://localhost:5173  
 - API: http://localhost:8787  
 
-Klucz API: [Google AI Studio](https://aistudio.google.com/apikey) (Paid Tier). Możesz wkleić go w panelu albo ustawić `GEMINI_API_KEY` w `.env`.
+Klucz API: [platform.openai.com](https://platform.openai.com/api-keys) → `OPENAI_API_KEY` lub pole w UI.
 
 ## Stack
 
 - React + Vite (frontend)
-- Express + `@google/genai` (backend proxy)
-- Domyślny model: `gemini-3-pro-image` (Nano Banana Pro — lepsze napisy)
-- Alternatywa: `gemini-nano-banana-3`
-- Interactions API (`v1beta`) + łańcuch sesji między kadrami
+- Express + OpenAI SDK (backend proxy)
+- Domyślny model: `gpt-image-2.6-sunburst`
+- Alternatywy: `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare`, `gpt-image-2`
+- Endpoint: `images.edit` z referencjami (+ opcjonalna kotwica poprzedniego kadru)
