@@ -15,6 +15,7 @@ export type ShotResult = {
   director?: string | null;
   model?: string;
   responseId?: string | null;
+  referencesUsed?: number;
 };
 
 export const FALLBACK_SHOTS: Omit<ShotMeta, "defaultPrompt">[] = [

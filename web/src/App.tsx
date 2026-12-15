@@ -53,6 +53,7 @@ export default function App() {
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [referencePreviews, setReferencePreviews] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [refsNotice, setRefsNotice] = useState<string | null>(null);
   const [results, setResults] = useState<Record<number, ShotResult>>(() =>
     emptyResults(FALLBACK_SHOTS)
   );
@@ -141,16 +142,38 @@ export default function App() {
     }
   }
 
+  function formatBytes(n: number) {
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   function addReferences(files: FileList | File[] | null) {
     if (!files) return;
-    const incoming = Array.from(files).filter((f) =>
+    const all = Array.from(files);
+    const incoming = all.filter((f) =>
       /^image\/(png|jpeg|jpg|webp)$/i.test(f.type)
     );
-    if (!incoming.length) return;
-    const merged = [...referenceFiles, ...incoming].slice(0, MAX_REFERENCES_PER_REQUEST);
+    if (!incoming.length) {
+      setRefsNotice("Nie dodano — wybierz PNG/JPG/WebP.");
+      return;
+    }
+    const room = MAX_REFERENCES_PER_REQUEST - referenceFiles.length;
+    const accepted = incoming.slice(0, Math.max(0, room));
+    const merged = [...referenceFiles, ...accepted].slice(
+      0,
+      MAX_REFERENCES_PER_REQUEST
+    );
     for (const url of referencePreviews) URL.revokeObjectURL(url);
     setReferenceFiles(merged);
     setReferencePreviews(merged.map((f) => URL.createObjectURL(f)));
+    const skipped =
+      incoming.length - accepted.length + (all.length - incoming.length);
+    const total = merged.reduce((s, f) => s + f.size, 0);
+    setRefsNotice(
+      skipped > 0
+        ? `Wgrano ${merged.length}/${MAX_REFERENCES_PER_REQUEST} · ${formatBytes(total)} (pominięto ${skipped})`
+        : `Wgrano ${merged.length} zdjęć · ${formatBytes(total)} — gotowe`
+    );
   }
 
   function removeReference(index: number) {
@@ -158,12 +181,20 @@ export default function App() {
     for (const url of referencePreviews) URL.revokeObjectURL(url);
     setReferenceFiles(nextFiles);
     setReferencePreviews(nextFiles.map((f) => URL.createObjectURL(f)));
+    if (!nextFiles.length) setRefsNotice(null);
+    else {
+      const total = nextFiles.reduce((s, f) => s + f.size, 0);
+      setRefsNotice(
+        `Wgrano ${nextFiles.length} zdjęć · ${formatBytes(total)} — gotowe`
+      );
+    }
   }
 
   function clearReferences() {
     for (const url of referencePreviews) URL.revokeObjectURL(url);
     setReferenceFiles([]);
     setReferencePreviews([]);
+    setRefsNotice(null);
   }
 
   function patchResult(id: number, patch: Partial<ShotResult>) {
@@ -253,6 +284,7 @@ export default function App() {
       director: data.director ?? director,
       model: data.model || model,
       responseId: data.responseId ?? null,
+      referencesUsed: data.referencesUsed ?? 0,
     });
     return url;
   }
@@ -450,9 +482,16 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label>Referencje motocykla (do 14)</label>
+            <label htmlFor="refsInput">
+              Referencje motocykla{" "}
+              <span className="ref-count">
+                {referenceFiles.length}/{MAX_REFERENCES_PER_REQUEST}
+              </span>
+            </label>
             <div
-              className={`dropzone${dragging ? " is-dragging" : ""}`}
+              className={`dropzone${dragging ? " is-dragging" : ""}${
+                referenceFiles.length ? " is-ready" : ""
+              }`}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -465,6 +504,7 @@ export default function App() {
               }}
             >
               <input
+                id="refsInput"
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 multiple
@@ -473,26 +513,68 @@ export default function App() {
                   e.target.value = "";
                 }}
               />
-              <div className="dropzone-empty">
-                <strong>Upuść zdjęcia tego samego moto</strong>
-                <span>Ustaw na początku zdjęcia z okleinami/napisami (max 14)</span>
-              </div>
+              {referenceFiles.length === 0 ? (
+                <div className="dropzone-empty">
+                  <strong>Upuść lub kliknij — wgraj zdjęcia moto</strong>
+                  <span>
+                    PNG/JPG/WebP · max {MAX_REFERENCES_PER_REQUEST} · okleiny na
+                    początku
+                  </span>
+                </div>
+              ) : (
+                <div className="dropzone-ready">
+                  <strong>
+                    ✓ Wgrano {referenceFiles.length} zdjęć referencyjnych
+                  </strong>
+                  <span>
+                    {formatBytes(
+                      referenceFiles.reduce((s, f) => s + f.size, 0)
+                    )}{" "}
+                    · kliknij miniaturę, żeby usunąć · kliknij strefę, żeby dodać
+                    kolejne
+                  </span>
+                </div>
+              )}
             </div>
+            {refsNotice ? (
+              <p
+                className={`refs-banner${
+                  referenceFiles.length ? " is-ok" : " is-warn"
+                }`}
+              >
+                {refsNotice}
+              </p>
+            ) : null}
             {referencePreviews.length > 0 ? (
-              <div className="ref-grid">
+              <div className="ref-grid" aria-label="Wgrane referencje">
                 {referencePreviews.map((url, index) => (
                   <button
                     key={url}
                     type="button"
                     className="ref-thumb"
                     onClick={() => removeReference(index)}
-                    title="Usuń"
+                    title={`${referenceFiles[index]?.name || `ref-${index + 1}`} — kliknij, żeby usunąć`}
                   >
-                    <img src={url} alt={`Referencja ${index + 1}`} />
+                    <img
+                      src={url}
+                      alt={
+                        referenceFiles[index]?.name ||
+                        `Referencja ${index + 1}`
+                      }
+                    />
+                    <span className="ref-badge">{index + 1}</span>
+                    <span className="ref-name">
+                      {referenceFiles[index]?.name?.slice(0, 18) ||
+                        `zdjęcie ${index + 1}`}
+                    </span>
                   </button>
                 ))}
               </div>
-            ) : null}
+            ) : (
+              <p className="hint refs-missing">
+                Brak referencji — bez nich model nie wie, jak wygląda moto.
+              </p>
+            )}
             {referenceFiles.length > 0 ? (
               <button
                 className="btn btn-ghost"
@@ -500,17 +582,15 @@ export default function App() {
                 onClick={clearReferences}
                 style={{ marginTop: "0.35rem" }}
               >
-                Wyczyść referencje ({referenceFiles.length})
+                Wyczyść wszystkie ({referenceFiles.length})
               </button>
             ) : null}
             {referenceFiles.length > 0 ? (
               <p className="hint">
-                Max {MAX_REFERENCES_PER_REQUEST} zdjęć.
+                Te miniatury = to, co pójdzie do modelu przy 1. kadrze sesji.
                 {sessionResponseId
-                  ? " · sesja czatu aktywna"
-                  : lastAnchorUrl
-                    ? " · kotwica aktywna"
-                    : ""}
+                  ? " · sesja czatu aktywna (kolejne kadry bez ponownego uploadu)"
+                  : ""}
               </p>
             ) : null}
           </div>
@@ -723,6 +803,11 @@ export default function App() {
                     </strong>
                     {selectedResult.model
                       ? ` · ${selectedResult.model}`
+                      : ""}
+                    {typeof selectedResult.referencesUsed === "number"
+                      ? selectedResult.referencesUsed > 0
+                        ? ` · referencje wysłane: ${selectedResult.referencesUsed}`
+                        : " · referencje z sesji czatu (bez ponownego uploadu)"
                       : ""}
                   </p>
                 ) : null}
