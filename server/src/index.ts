@@ -5,7 +5,11 @@ import dotenv from "dotenv";
 import express from "express";
 import multer from "multer";
 import OpenAI, { toFile } from "openai";
-import { SHOTS, buildShotPrompt } from "./shots.js";
+import {
+  SHOTS,
+  buildAstraToolInstruction,
+  buildShotPrompt,
+} from "./shots.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
@@ -213,7 +217,7 @@ app.post(
           type: "input_text",
           text: `${prompt}
 
-Use the image_generation tool now. Draw / edit ONE photorealistic auction studio photo for this shot only. Match motorcycle identity, decals, and lettering from the reference photos exactly.`,
+${buildAstraToolInstruction(shot, chained)}`,
         },
       ];
 

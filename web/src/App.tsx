@@ -25,7 +25,7 @@ export default function App() {
     () => localStorage.getItem(STORAGE_KEY) || ""
   );
   const [styleNotes, setStyleNotes] = useState(
-    "Sesja aukcyjna: białe tło #FFFFFF, studio, fotorealizm. Okleiny i napisy 1:1 z referencji (bez zniekształceń i wymyślonych liter). Nie poprawiaj uszkodzeń."
+    "Auction studio photo on pure white #FFFFFF. Photoreal camera, not CGI. Copy every decal and letter 1:1 from references — no warped/gibberish text. Do not repair damage. Same bike only."
   );
   const [engine, setEngine] = useState<"astra" | "direct">("astra");
   const [director, setDirector] = useState("gpt-6.3-astra");
@@ -475,8 +475,8 @@ export default function App() {
               value={engine}
               onChange={(e) => setEngine(e.target.value as "astra" | "direct")}
             >
-              <option value="astra">Astra + image tool (jak ChatGPT)</option>
-              <option value="direct">Direct images.edit</option>
+              <option value="astra">Astra generuje obraz (Responses)</option>
+              <option value="direct">Direct images.edit (bez Astry)</option>
             </select>
           </div>
 
