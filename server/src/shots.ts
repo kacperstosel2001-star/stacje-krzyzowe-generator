@@ -28,10 +28,16 @@ NÓŻKA / PODNÓŻKI / DŹWIGNIE:
 - Podnóżki kierowcy/pasażera, dźwignia zmiany biegów, dźwignia hamulca tylnego — strony jak na refach (zwykle bieg lewy, hamulec tylny prawy — ALE tylko jeśli refy to potwierdzają).
 - Wydech / tłumik — strona i kształt jak na referencjach; nie kopiuj na drugi bok.
 
+POSTAWA / PION (krytyczne przy bokach):
+- Motocykl ZAWSZE stoi pionowo, prosto — koła i rama w pionie, bez przechylenia w lewo/prawo.
+- Nawet jeśli nóżka boczna jest wysunięta: NIE pochylaj motocykla na nóżkę. Ustaw go jak na stojaku studyjnym / pionowo „jak do pomiaru”.
+- Lewy bok i prawy bok = ortograficzny profil: linia kół pionowa, kierownica nie „leży” w bok, prześwit równy.
+- Zakaz „lean” / przechylenia aukcyjnego — to ma wyglądać jak prosty produktowy profil.
+
 PRZY OBROCIE KAMERY (lewy ↔ prawy, skosy):
 - Obracasz TYLKO kamerę wokół tego samego fizycznego motocykla.
 - Elementy asymetryczne zostają na swoich miejscach w przestrzeni — zmienia się tylko to, co widać z nowego kąta.
-- Błąd: łańcuch/zębatka/nóżka/tarcza po złej stronie albo podwojone tarcze = nieważne zdjęcie aukcyjne.`;
+- Błąd: łańcuch/zębatka/nóżka/tarcza po złej stronie, podwojone tarcze albo pochylony bok = nieważne zdjęcie aukcyjne.`;
 
 export const SHOTS: Shot[] = [
   {
@@ -40,7 +46,7 @@ export const SHOTS: Shot[] = [
     title: "Lewy bok — pełny profil",
     shortLabel: "Lewy bok",
     brief:
-      "Cały motocykl – LEWY bok, idealny profil. Kamera patrzy na lewą stronę (nie lustrzane odbicie prawego). Pokaż tylko to, co należy do LEWEGO boku wg referencji: bez przenoszenia łańcucha/zębatki/nóżki z prawej. Tarcze hamulcowe w liczbie jak na refach — bez drugiej wymyślonej tarczy.",
+      "Cały motocykl – LEWY bok, idealny ORTOGONALNY profil. Motocykl stoi PROSTO w pionie (koła pionowe) — NIE pochylony mimo nóżki. Kamera na lewą stronę (nie lustro prawego). Tylko elementy LEWEGO boku z referencji; tarcze w liczbie jak na refach.",
   },
   {
     id: 2,
@@ -48,7 +54,7 @@ export const SHOTS: Shot[] = [
     title: "Przód — centralnie na wprost",
     shortLabel: "Przód",
     brief:
-      "Cały motocykl – przód, centralnie na wprost, symetria osiowa. Liczba tarcz/zacisków przednich jak na referencjach (nie dorabiaj drugiej tarczy). Kierownica, manetki L/P i lusterka po właściwych stronach.",
+      "Cały motocykl – przód, centralnie na wprost, symetria osiowa, moto pionowo prosto. Liczba tarcz/zacisków przednich jak na referencjach (nie dorabiaj drugiej tarczy). Kierownica, manetki L/P i lusterka po właściwych stronach.",
   },
   {
     id: 3,
@@ -56,7 +62,7 @@ export const SHOTS: Shot[] = [
     title: "Prawy bok — pełny profil",
     shortLabel: "Prawy bok",
     brief:
-      "Cały motocykl – PRAWY bok, idealny profil. To obrót kamery wokół TEGO SAMEGO moto — NIE lustro lewego boku. Łańcuch, zębatka, nóżka, wydech: tylko tam, gdzie są na PRAWEJ stronie referencji. Nie kopiuj układu z lewego kadru.",
+      "Cały motocykl – PRAWY bok, idealny ORTOGONALNY profil. Motocykl stoi PROSTO w pionie — NIE pochylony na nóżkę. Obrót kamery wokół tego samego moto, NIE lustro lewego. Łańcuch/zębatka/nóżka/wydech tylko po prawej jak na refach.",
   },
   {
     id: 4,
@@ -146,9 +152,9 @@ TŁO I STYL:
 - Bez dodatkowych przedmiotów, dekoracji, napisów i znaków wodnych.
 
 WYKONAJ NASTĘPUJĄCE KADRY:
-1. Cały motocykl – lewy bok, idealnie widoczny profil.
+1. Cały motocykl – lewy bok, idealnie widoczny profil, moto pionowo prosto (bez pochylenia mimo nóżki).
 2. Cały motocykl – przód, centralnie na wprost.
-3. Cały motocykl – prawy bok, idealnie widoczny profil.
+3. Cały motocykl – prawy bok, idealnie widoczny profil, moto pionowo prosto (bez pochylenia mimo nóżki).
 4. Cały motocykl – tył, centralnie na wprost.
 5. Cały motocykl – przedni lewy skos, perspektywa 45 stopni.
 6. Cały motocykl – tylny prawy skos, perspektywa 45 stopni.
@@ -174,7 +180,7 @@ ${SIDE_LOCK}
 Każdy kadr ma wyglądać jak prawdziwe zdjęcie wykonane aparatem fotograficznym, a nie render 3D ani ilustracja.
 FORMAT: Każdy kadr jako osobne zdjęcie, najlepiej w proporcjach 4:3 lub 3:2. Wszystkie zdjęcia mają mieć identyczny styl, białe tło i spójne oświetlenie.`;
 
-const SIDE_REMINDER = `Przypomnienie stron: NIE lustro L↔P. Łańcuch/zębatka/nóżka/wydech/tarcze tylko jak na referencjach — bez drugiej wymyślonej tarczy hamulcowej.`;
+const SIDE_REMINDER = `Przypomnienie: NIE lustro L↔P. Łańcuch/zębatka/nóżka/wydech/tarcze tylko jak na referencjach — bez drugiej wymyślonej tarczy. Przy lewym/prawym boku moto ZAWSZE pionowo prosto (nie pochylaj na nóżkę).`;
 
 export function buildShotPrompt(
   shot: Shot,
