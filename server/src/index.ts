@@ -45,7 +45,12 @@ function getOpenAIClient(apiKey: string) {
 }
 
 function getGeminiClient(apiKey: string) {
-  return new GoogleGenAI({ apiKey });
+  // response_format.background (opaque/transparent) wymaga v1beta
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: "v1beta",
+    httpOptions: { apiVersion: "v1beta" },
+  });
 }
 
 function getErrorMessage(error: unknown): string {
