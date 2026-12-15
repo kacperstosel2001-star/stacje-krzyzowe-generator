@@ -4,11 +4,13 @@ export type GeneratePayload = {
   styleNotes: string;
   customPrompt: string;
   model: string;
+  director: string;
+  engine: "astra" | "direct";
   quality: string;
   size: string;
   referenceFiles: File[];
-  /** Previous studio frame as identity anchor (optional). */
   anchorFile?: File | null;
+  previousResponseId?: string;
 };
 
 export type GenerateResponse = {
@@ -21,6 +23,9 @@ export type GenerateResponse = {
   chained?: boolean;
   referencesUsed?: number;
   model?: string;
+  director?: string | null;
+  responseId?: string | null;
+  engine?: string;
 };
 
 export type ShotListResponse = {
@@ -33,7 +38,6 @@ export type ShotListResponse = {
   }>;
 };
 
-/** OpenAI GPT Image edit accepts up to 16 images. */
 export const MAX_REFERENCES_PER_REQUEST = 16;
 
 async function compressReference(file: File): Promise<File> {
@@ -82,7 +86,7 @@ function networkErrorMessage(error: unknown): string {
     message.includes("Load failed") ||
     message.includes("network")
   ) {
-    return "Połączenie zerwane (Failed to fetch). Generuj kadry pojedynczo, odśwież stronę i spróbuj ponownie. Przy wielu dużych referencjach zostaw max 8–12 ostrych zdjęć.";
+    return "Połączenie zerwane (Failed to fetch). Generuj kadry pojedynczo, odśwież i spróbuj ponownie.";
   }
   return message || "Błąd sieci";
 }
@@ -108,24 +112,31 @@ export async function generateShot(
   payload: GeneratePayload,
   signal?: AbortSignal
 ): Promise<GenerateResponse> {
+  const chained = Boolean(payload.previousResponseId?.trim());
   const form = new FormData();
   form.append("shotId", String(payload.shotId));
   form.append("apiKey", payload.apiKey);
   form.append("styleNotes", payload.styleNotes);
   form.append("customPrompt", payload.customPrompt);
   form.append("model", payload.model);
+  form.append("director", payload.director);
+  form.append("engine", payload.engine);
   form.append("quality", payload.quality);
   form.append("size", payload.size);
-
-  const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
-  const compressed = await Promise.all(selected.map(compressReference));
-  for (const file of compressed) {
-    form.append("references", file);
+  if (payload.previousResponseId?.trim()) {
+    form.append("previousResponseId", payload.previousResponseId.trim());
   }
 
-  if (payload.anchorFile) {
-    const anchor = await compressReference(payload.anchorFile);
-    form.append("anchor", anchor);
+  // Astra follow-ups reuse conversation — skip heavy re-upload.
+  if (!chained || payload.engine === "direct") {
+    const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
+    const compressed = await Promise.all(selected.map(compressReference));
+    for (const file of compressed) {
+      form.append("references", file);
+    }
+    if (payload.anchorFile) {
+      form.append("anchor", await compressReference(payload.anchorFile));
+    }
   }
 
   let lastError: unknown;

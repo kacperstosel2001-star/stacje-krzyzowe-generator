@@ -27,11 +27,15 @@ export default function App() {
   const [styleNotes, setStyleNotes] = useState(
     "Sesja aukcyjna: białe tło #FFFFFF, studio, fotorealizm. Okleiny i napisy 1:1 z referencji (bez zniekształceń i wymyślonych liter). Nie poprawiaj uszkodzeń."
   );
+  const [engine, setEngine] = useState<"astra" | "direct">("astra");
+  const [director, setDirector] = useState("gpt-6.3-astra");
   const [model, setModel] = useState("gpt-image-2.6-sunburst");
   const [quality, setQuality] = useState("xhigh");
   const [size, setSize] = useState("1536x1024");
   const [lastAnchorUrl, setLastAnchorUrl] = useState<string | null>(null);
+  const [sessionResponseId, setSessionResponseId] = useState<string | null>(null);
   const lastAnchorRef = useRef<string | null>(null);
+  const sessionResponseRef = useRef<string | null>(null);
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [referencePreviews, setReferencePreviews] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -52,6 +56,10 @@ export default function App() {
   useEffect(() => {
     lastAnchorRef.current = lastAnchorUrl;
   }, [lastAnchorUrl]);
+
+  useEffect(() => {
+    sessionResponseRef.current = sessionResponseId;
+  }, [sessionResponseId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,11 +164,16 @@ export default function App() {
 
     const forceFresh = Boolean(opts?.forceFresh);
     let anchorFile: File | null = null;
-    if (!forceFresh && lastAnchorRef.current) {
-      anchorFile = await dataUrlToFile(
-        lastAnchorRef.current,
-        `anchor-shot.jpg`
-      );
+    let previousResponseId: string | undefined;
+    if (!forceFresh) {
+      if (engine === "astra" && sessionResponseRef.current) {
+        previousResponseId = sessionResponseRef.current;
+      } else if (lastAnchorRef.current) {
+        anchorFile = await dataUrlToFile(
+          lastAnchorRef.current,
+          `anchor-shot.jpg`
+        );
+      }
     }
 
     patchResult(shotId, { status: "running", error: undefined });
@@ -173,10 +186,13 @@ export default function App() {
         styleNotes,
         customPrompt: prompts[shotId] || "",
         model,
+        director,
+        engine,
         quality,
         size,
         referenceFiles,
         anchorFile,
+        previousResponseId,
       },
       signal
     );
@@ -184,6 +200,10 @@ export default function App() {
     const url = `data:${data.mimeType};base64,${data.imageBase64}`;
     lastAnchorRef.current = url;
     setLastAnchorUrl(url);
+    if (data.responseId) {
+      sessionResponseRef.current = data.responseId;
+      setSessionResponseId(data.responseId);
+    }
     patchResult(shotId, {
       status: "done",
       imageUrl: url,
@@ -226,6 +246,8 @@ export default function App() {
     abortRef.current = controller;
     lastAnchorRef.current = null;
     setLastAnchorUrl(null);
+    sessionResponseRef.current = null;
+    setSessionResponseId(null);
 
     setResults((prev) => {
       const next = { ...prev };
@@ -282,6 +304,8 @@ export default function App() {
     setGlobalError(null);
     lastAnchorRef.current = null;
     setLastAnchorUrl(null);
+    sessionResponseRef.current = null;
+    setSessionResponseId(null);
   }
 
   async function downloadAll() {
@@ -315,11 +339,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <p className="brand-kicker">GPT Image 2.6 · OpenAI</p>
+          <p className="brand-kicker">GPT-6.3 Astra · OpenAI</p>
           <h1>Moto Auction Studio</h1>
           <p>
-            Generuj kadry pojedynczo: referencje + poprzedni kadr jako kotwica
-            tożsamości motocykla. Domyślnie mocny gpt-image-2.6-sunburst.
+            Jak w ChatGPT: Astra prowadzi sesję, a gpt-image-2.6 robi zdjęcie.
+            Generuj kadry pojedynczo — kolejne idą w tej samej rozmowie.
           </p>
         </div>
         <div className="top-actions">
@@ -424,9 +448,9 @@ export default function App() {
             ) : null}
             {referenceFiles.length > 0 ? (
               <p className="hint">
-                Bierze max {MAX_REFERENCES_PER_REQUEST} pierwszych zdjęć. Kolejne
-                kadry dokładają poprzedni wynik jako kotwicę tożsamości
-                {lastAnchorUrl ? " · kotwica aktywna" : ""}.
+                Max {MAX_REFERENCES_PER_REQUEST} zdjęć. W trybie Astra kolejne
+                kadry idą w sesji Responses
+                {sessionResponseId ? " · sesja aktywna" : lastAnchorUrl ? " · kotwica aktywna" : ""}.
               </p>
             ) : null}
           </div>
@@ -445,7 +469,33 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label htmlFor="model">Model</label>
+            <label htmlFor="engine">Silnik</label>
+            <select
+              id="engine"
+              value={engine}
+              onChange={(e) => setEngine(e.target.value as "astra" | "direct")}
+            >
+              <option value="astra">Astra + image tool (jak ChatGPT)</option>
+              <option value="direct">Direct images.edit</option>
+            </select>
+          </div>
+
+          {engine === "astra" ? (
+            <div className="field">
+              <label htmlFor="director">Director (Astra)</label>
+              <select
+                id="director"
+                value={director}
+                onChange={(e) => setDirector(e.target.value)}
+              >
+                <option value="gpt-6.3-astra">gpt-6.3-astra</option>
+                <option value="gpt-6-astra">gpt-6-astra</option>
+              </select>
+            </div>
+          ) : null}
+
+          <div className="field">
+            <label htmlFor="model">Model obrazu</label>
             <select
               id="model"
               value={model}
@@ -590,9 +640,9 @@ export default function App() {
                     onClick={() => handleGenerateOne(selected.id, false)}
                   >
                     {selectedResult?.imageUrl
-                      ? "Ponów + kotwica"
-                      : lastAnchorUrl
-                        ? "Generuj + kotwica"
+                      ? "Ponów w sesji"
+                      : sessionResponseId || lastAnchorUrl
+                        ? "Generuj w sesji"
                         : "Generuj ten kadr"}
                   </button>
                   <button
