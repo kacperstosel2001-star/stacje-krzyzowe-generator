@@ -1,5 +1,5 @@
 {
-  "name": "stacje-krzyzowe-server",
+  "name": "moto-auction-studio-server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,11 +8,12 @@
     "start": "tsx src/index.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.10.0",
     "cors": "2.8.6",
     "dotenv": "18.0.10",
     "express": "5.3.0",
     "multer": "2.5.0",
-    "openai": "7.72.0"
+    "openai": "^7.74.1"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",

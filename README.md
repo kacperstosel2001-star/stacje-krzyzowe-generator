@@ -1,21 +1,26 @@
-# Stacje Krzyżowe — Generator AI
+# Moto Auction Studio
 
-Lokalny panel do generowania **14 stacji Drogi Krzyżowej** przez OpenAI Image API.
+Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową.
+
+**Silniki (wybór w UI):**
+- **Nano Banana 3** (`gemini-nano-banana-3`) — **Interactions API** + `previous_interaction_id` (jak czat Gemini), pełny polski brief aukcyjny
+- **Astra** (`gpt-6.3-astra`) — czat ChatGPT (Responses + `image_generation`)
+- **Direct** — awaryjny `images.edit` OpenAI
 
 ## Co robi
 
-- wgrywasz **jedną referencję stylu** w UI
+- wgrywasz **zdjęcia referencyjne** (max 16)
 - podpinasz klucz OpenAI
-- klikasz **Generuj wszystkie →** i dostajesz serię 14 obrazów
-- możesz też generować / ponawiać pojedyncze stacje
-- pobierasz ZIP ze wszystkimi gotowymi
+- generujesz **pojedynczo w sesji** (`previous_response_id`)
+- każdy kadr ma edytowalny prompt z lockiem napisów/oklein
+- pobierasz ZIP JPG
 
-Prompt wymusza pionową **stelię z łukiem** i małym wycięciem na górze (białe tło poza kształtem), dopasowaną do referencji.
+Opcjonalnie: silnik **Direct** = czysty `images.edit` bez Astry.
 
 ## Start
 
 ```bash
-cp .env.example .env   # opcjonalnie
+cp .env.example .env
 npm install
 npm install --prefix server
 npm install --prefix web
@@ -25,12 +30,13 @@ npm run dev
 - UI: http://localhost:5173  
 - API: http://localhost:8787  
 
-Klucz API możesz wkleić w panelu (localStorage) albo ustawić `OPENAI_API_KEY` w `.env`.
+Klucze w UI albo `.env`:
+- Gemini: [aistudio.google.com](https://aistudio.google.com/apikey) → `GEMINI_API_KEY`
+- OpenAI: [platform.openai.com/api-keys](https://platform.openai.com/api-keys) → `OPENAI_API_KEY`
 
 ## Stack
 
-- React + Vite (frontend)
-- Express + OpenAI SDK (backend proxy)
-- Modele: `gpt-image-2.5-sunburst` (domyślnie), Flare / 2.6 do wyboru
-
-Gdy jest referencja, backend woła `images.edit`; bez referencji — `images.generate`.
+- React + Vite
+- Express + `@google/genai` + OpenAI SDK
+- Domyślnie: Nano Banana 3 jako czat Gemini
+- Prompty: krótki polski brief aukcyjny (bez ściany angielskich „locków”)
