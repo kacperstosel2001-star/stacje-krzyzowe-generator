@@ -380,6 +380,16 @@ ${buildAstraToolInstruction(shot, chained)}`,
   }
 );
 
+// Production / published app: serve Vite build from ../web/dist
+const webDist = path.resolve(__dirname, "../../web/dist");
+app.use(express.static(webDist));
+app.get(/^(?!\/api).*/, (_req, res, next) => {
+  const indexHtml = path.join(webDist, "index.html");
+  res.sendFile(indexHtml, (err) => {
+    if (err) next();
+  });
+});
+
 const server = app.listen(PORT, () => {
   console.log(`Moto Auction Studio API → http://localhost:${PORT}`);
 });

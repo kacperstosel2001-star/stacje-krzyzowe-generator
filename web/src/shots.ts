@@ -11,6 +11,10 @@ export type ShotResult = {
   imageUrl?: string;
   error?: string;
   prompt?: string;
+  engine?: string;
+  director?: string | null;
+  model?: string;
+  responseId?: string | null;
 };
 
 export const FALLBACK_SHOTS: Omit<ShotMeta, "defaultPrompt">[] = [

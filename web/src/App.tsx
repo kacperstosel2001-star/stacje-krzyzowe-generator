@@ -27,11 +27,13 @@ export default function App() {
   const [styleNotes, setStyleNotes] = useState(
     "Auction studio photo on pure white #FFFFFF. Photoreal camera, not CGI. Copy every decal and letter 1:1 from references — no warped/gibberish text. Do not repair damage. Same bike only."
   );
+  // Always Astra (Responses + image_generation). Direct is emergency-only.
   const [engine, setEngine] = useState<"astra" | "direct">("astra");
-  const [director, setDirector] = useState("gpt-6.3-astra");
+  const [director] = useState("gpt-6.3-astra");
   const [model, setModel] = useState("gpt-image-2.6-sunburst");
   const [quality, setQuality] = useState("high");
   const [size, setSize] = useState("1536x1024");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [lastAnchorUrl, setLastAnchorUrl] = useState<string | null>(null);
   const [sessionResponseId, setSessionResponseId] = useState<string | null>(null);
   const lastAnchorRef = useRef<string | null>(null);
@@ -209,6 +211,10 @@ export default function App() {
       imageUrl: url,
       error: undefined,
       prompt: data.prompt,
+      engine: data.engine || engine,
+      director: data.director ?? director,
+      model: data.model || model,
+      responseId: data.responseId ?? null,
     });
     return url;
   }
@@ -339,11 +345,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <p className="brand-kicker">GPT-6.3 Astra · OpenAI</p>
+          <p className="brand-kicker">Silnik: GPT-6.3 Astra</p>
           <h1>Moto Auction Studio</h1>
           <p>
-            Jak w ChatGPT: Astra prowadzi sesję, a gpt-image-2.6 robi zdjęcie.
-            Generuj kadry pojedynczo — kolejne idą w tej samej rozmowie.
+            Astra generuje każde zdjęcie (Responses + tool image_generation),
+            dokładnie jak w ChatGPT. Kadry idą w jednej sesji.
           </p>
         </div>
         <div className="top-actions">
@@ -469,46 +475,15 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label htmlFor="engine">Silnik</label>
-            <select
-              id="engine"
-              value={engine}
-              onChange={(e) => setEngine(e.target.value as "astra" | "direct")}
-            >
-              <option value="astra">Astra generuje obraz (Responses)</option>
-              <option value="direct">Direct images.edit (bez Astry)</option>
-            </select>
-          </div>
-
-          {engine === "astra" ? (
-            <div className="field">
-              <label htmlFor="director">Director (Astra)</label>
-              <select
-                id="director"
-                value={director}
-                onChange={(e) => setDirector(e.target.value)}
-              >
-                <option value="gpt-6.3-astra">gpt-6.3-astra</option>
-                <option value="gpt-6-astra">gpt-6-astra</option>
-              </select>
+            <label>Silnik</label>
+            <div className="engine-badge">
+              <strong>Astra</strong>
+              <span>gpt-6.3-astra → image_generation</span>
             </div>
-          ) : null}
-
-          <div className="field">
-            <label htmlFor="model">Model obrazu</label>
-            <select
-              id="model"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              <option value="gpt-image-2.6-sunburst">
-                gpt-image-2.6-sunburst (mocny)
-              </option>
-              <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
-              <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
-              <option value="gpt-image-2.5-flare">gpt-image-2.5-flare</option>
-              <option value="gpt-image-2">gpt-image-2</option>
-            </select>
+            <p className="hint">
+              To nie jest Direct / Nano Banana. Zdjęcie robi Astra przez tool
+              obrazu (domyślnie gpt-image-2.6-sunburst).
+            </p>
           </div>
 
           <div className="row-2">
@@ -520,15 +495,10 @@ export default function App() {
                 onChange={(e) => setQuality(e.target.value)}
               >
                 <option value="high">high</option>
-                <option value="xhigh">xhigh (tylko 2.5)</option>
-                <option value="max">max (tylko 2.5)</option>
                 <option value="medium">medium</option>
                 <option value="low">low</option>
                 <option value="auto">auto</option>
               </select>
-              <p className="hint">
-                Dla 2.6 trzymaj <code>high</code> — <code>xhigh</code>/<code>max</code> są tylko dla 2.5 (serwer i tak zredukuje).
-              </p>
             </div>
             <div className="field">
               <label htmlFor="size">Format</label>
@@ -543,6 +513,38 @@ export default function App() {
               </select>
             </div>
           </div>
+
+          <details
+            className="advanced"
+            open={showAdvanced}
+            onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}
+          >
+            <summary>Zaawansowane (awaryjne)</summary>
+            <div className="field">
+              <label htmlFor="engine">Tryb awaryjny</label>
+              <select
+                id="engine"
+                value={engine}
+                onChange={(e) => setEngine(e.target.value as "astra" | "direct")}
+              >
+                <option value="astra">Astra (domyślnie)</option>
+                <option value="direct">Direct images.edit — bez Astry</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="model">Model pędzla (tool Astry)</label>
+              <select
+                id="model"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+              >
+                <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</option>
+                <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
+                <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
+                <option value="gpt-image-2.5-flare">gpt-image-2.5-flare</option>
+              </select>
+            </div>
+          </details>
 
           <div className="progress-block">
             <div className="progress-meta">
@@ -632,6 +634,19 @@ export default function App() {
                     rows={16}
                   />
                 </div>
+
+                {selectedResult?.status === "done" ? (
+                  <p className="hint engine-meta">
+                    Silnik:{" "}
+                    <strong>
+                      {(selectedResult.engine || "astra").toUpperCase()}
+                    </strong>
+                    {selectedResult.director
+                      ? ` · ${selectedResult.director}`
+                      : ""}
+                    {selectedResult.model ? ` · tool ${selectedResult.model}` : ""}
+                  </p>
+                ) : null}
 
                 {selectedResult?.error ? (
                   <p className="hint error-text">{selectedResult.error}</p>

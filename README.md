@@ -2,7 +2,7 @@
 
 Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową.
 
-Domyślnie działa jak ChatGPT: **`gpt-6.3-astra`** prowadzi sesję i woła tool `image_generation` na **`gpt-image-2.6-sunburst`**.
+**Jedyny silnik domyślny: GPT-6.3 Astra** (Responses API + tool `image_generation`, jak w ChatGPT). Direct `images.edit` jest tylko w „Zaawansowane” jako awaryjny.
 
 ## Co robi
 
