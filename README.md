@@ -1,21 +1,36 @@
-# Stacje Krzyżowe — Generator AI
+# Moto Auction Studio
 
-Lokalny panel do generowania **14 stacji Drogi Krzyżowej** przez OpenAI Image API.
+Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową przez **Gemini Nano Banana 3**.
 
 ## Co robi
 
-- wgrywasz **jedną referencję stylu** w UI
-- podpinasz klucz OpenAI
-- klikasz **Generuj wszystkie →** i dostajesz serię 14 obrazów
-- możesz też generować / ponawiać pojedyncze stacje
-- pobierasz ZIP ze wszystkimi gotowymi
+- wgrywasz **zdjęcia referencyjne** tego samego motocykla (do 14)
+- podpinasz klucz Gemini (Paid Tier)
+- generujesz pełną sesję 12 kadrów albo pojedyncze ujęcia
+- każdy kadr ma **edytowalny prompt**
+- pobierasz ZIP ze wszystkimi gotowymi PNG
 
-Prompt wymusza pionową **stelię z łukiem** i małym wycięciem na górze (białe tło poza kształtem), dopasowaną do referencji.
+Prompty wymuszają białe tło `#FFFFFF`, oświetlenie studyjne oraz wierne odwzorowanie oklein, napisów, części i uszkodzeń — bez „upiększania”.
+
+## Kadry
+
+1. Lewy bok  
+2. Przód  
+3. Prawy bok  
+4. Tył  
+5. Przedni lewy skos 45°  
+6. Tylny prawy skos 45°  
+7. Kierownica  
+8. Przednia opona  
+9. Tylna opona  
+10. Przednie hamulce  
+11. Tylne hamulce  
+12. Kokpit / licznik  
 
 ## Start
 
 ```bash
-cp .env.example .env   # opcjonalnie
+cp .env.example .env
 npm install
 npm install --prefix server
 npm install --prefix web
@@ -25,12 +40,10 @@ npm run dev
 - UI: http://localhost:5173  
 - API: http://localhost:8787  
 
-Klucz API możesz wkleić w panelu (localStorage) albo ustawić `OPENAI_API_KEY` w `.env`.
+Klucz API: [Google AI Studio](https://aistudio.google.com/apikey) (Paid Tier). Możesz wkleić go w panelu albo ustawić `GEMINI_API_KEY` w `.env`.
 
 ## Stack
 
 - React + Vite (frontend)
-- Express + OpenAI SDK (backend proxy)
-- Modele: `gpt-image-2.5-sunburst` (domyślnie), Flare / 2.6 do wyboru
-
-Gdy jest referencja, backend woła `images.edit`; bez referencji — `images.generate`.
+- Express + `@google/genai` (backend proxy)
+- Model: `gemini-nano-banana-3` (Interactions API, `v1beta`)

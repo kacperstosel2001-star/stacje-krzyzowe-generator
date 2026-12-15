@@ -1,34 +1,58 @@
 export type GeneratePayload = {
-  stationId: number;
+  shotId: number;
   apiKey: string;
   styleNotes: string;
+  customPrompt: string;
   model: string;
-  quality: string;
-  size: string;
-  referenceFile: File | null;
+  thinkingLevel: string;
+  aspectRatio: string;
+  imageSize: string;
+  referenceFiles: File[];
 };
 
 export type GenerateResponse = {
-  stationId: number;
+  shotId: number;
   title: string;
+  slug: string;
   imageBase64: string;
   mimeType: string;
   prompt: string;
 };
 
-export async function generateStation(
+export type ShotListResponse = {
+  shots: Array<{
+    id: number;
+    slug: string;
+    title: string;
+    shortLabel: string;
+    defaultPrompt: string;
+  }>;
+};
+
+export async function fetchShots(): Promise<ShotListResponse["shots"]> {
+  const res = await fetch("/api/shots");
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Błąd API (${res.status})`);
+  }
+  return (data as ShotListResponse).shots;
+}
+
+export async function generateShot(
   payload: GeneratePayload,
   signal?: AbortSignal
 ): Promise<GenerateResponse> {
   const form = new FormData();
-  form.append("stationId", String(payload.stationId));
+  form.append("shotId", String(payload.shotId));
   form.append("apiKey", payload.apiKey);
   form.append("styleNotes", payload.styleNotes);
+  form.append("customPrompt", payload.customPrompt);
   form.append("model", payload.model);
-  form.append("quality", payload.quality);
-  form.append("size", payload.size);
-  if (payload.referenceFile) {
-    form.append("reference", payload.referenceFile);
+  form.append("thinkingLevel", payload.thinkingLevel);
+  form.append("aspectRatio", payload.aspectRatio);
+  form.append("imageSize", payload.imageSize);
+  for (const file of payload.referenceFiles) {
+    form.append("references", file);
   }
 
   const res = await fetch("/api/generate", {

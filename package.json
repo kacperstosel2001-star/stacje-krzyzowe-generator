@@ -1,10 +1,10 @@
 {
-  "name": "stacje-krzyzowe-generator",
+  "name": "moto-auction-studio",
   "version": "1.0.0",
   "private": true,
-  "description": "Generator AI 14 stacji krzyżowych z OpenAI Image API",
+  "description": "Generator studyjnych zdj\u0119\u0107 motocykla pod aukcj\u0119 (Gemini Nano Banana 3)",
   "scripts": {
-    "dev": "concurrently -n server,web -c gold,cyan \"npm run dev --prefix server\" \"npm run dev --prefix web\"",
+    "dev": "concurrently -n server,web -c blue,cyan \"npm run dev --prefix server\" \"npm run dev --prefix web\"",
     "dev:server": "npm run dev --prefix server",
     "dev:web": "npm run dev --prefix web",
     "start": "npm run start --prefix server",

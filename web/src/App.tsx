@@ -1,50 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import { generateStation } from "./api";
-import { STATIONS, type StationResult } from "./stations";
+import { fetchShots, generateShot } from "./api";
+import {
+  FALLBACK_SHOTS,
+  type ShotMeta,
+  type ShotResult,
+} from "./shots";
 
-const STORAGE_KEY = "stacje-openai-key";
+const STORAGE_KEY = "moto-gemini-key";
 
-function emptyResults(): Record<number, StationResult> {
+function emptyResults(shots: { id: number }[]): Record<number, ShotResult> {
   return Object.fromEntries(
-    STATIONS.map((s) => [s.id, { status: "idle" as const }])
+    shots.map((s) => [s.id, { status: "idle" as const }])
   );
 }
 
-function roman(n: number) {
-  const map: [number, string][] = [
-    [10, "X"],
-    [9, "IX"],
-    [5, "V"],
-    [4, "IV"],
-    [1, "I"],
-  ];
-  let left = n;
-  let out = "";
-  for (const [v, s] of map) {
-    while (left >= v) {
-      out += s;
-      left -= v;
-    }
-  }
-  return out;
-}
-
 export default function App() {
+  const [shots, setShots] = useState<ShotMeta[]>(() =>
+    FALLBACK_SHOTS.map((s) => ({ ...s, defaultPrompt: "" }))
+  );
+  const [prompts, setPrompts] = useState<Record<number, string>>({});
   const [apiKey, setApiKey] = useState(
     () => localStorage.getItem(STORAGE_KEY) || ""
   );
   const [styleNotes, setStyleNotes] = useState(
-    "Zachowaj ten sam styl malarski, kolorystykę i nastrój co na referencji. Format: łukowa stela z małym wycięciem na górze, białe tło poza kształtem."
+    "Sesja aukcyjna: białe tło #FFFFFF, studio, fotorealizm. Dokładnie odwzoruj okleiny, napisy, kolory i rozmieszczenie części z referencji. Nie poprawiaj uszkodzeń."
   );
-  const [model, setModel] = useState("gpt-image-2.5-sunburst");
-  const [quality, setQuality] = useState("high");
-  const [size, setSize] = useState("1024x1536");
-  const [referenceFile, setReferenceFile] = useState<File | null>(null);
-  const [referencePreview, setReferencePreview] = useState<string | null>(null);
+  const [model, setModel] = useState("gemini-nano-banana-3");
+  const [thinkingLevel, setThinkingLevel] = useState("high");
+  const [aspectRatio, setAspectRatio] = useState("4:3");
+  const [imageSize, setImageSize] = useState("2K");
+  const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
+  const [referencePreviews, setReferencePreviews] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [results, setResults] = useState<Record<number, StationResult>>(emptyResults);
+  const [results, setResults] = useState<Record<number, ShotResult>>(() =>
+    emptyResults(FALLBACK_SHOTS)
+  );
+  const [selectedId, setSelectedId] = useState(1);
   const [runningAll, setRunningAll] = useState(false);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -55,11 +48,48 @@ export default function App() {
     resultsRef.current = results;
   }, [results]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchShots()
+      .then((list) => {
+        if (cancelled || !list?.length) return;
+        setShots(list);
+        setPrompts((prev) => {
+          const next = { ...prev };
+          for (const shot of list) {
+            if (!next[shot.id]) next[shot.id] = shot.defaultPrompt;
+          }
+          return next;
+        });
+        setResults((prev) => {
+          const next = { ...emptyResults(list) };
+          for (const shot of list) {
+            if (prev[shot.id]) next[shot.id] = prev[shot.id];
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        /* keep fallbacks */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const url of referencePreviews) URL.revokeObjectURL(url);
+    };
+  }, [referencePreviews]);
+
   const doneCount = useMemo(
     () => Object.values(results).filter((r) => r.status === "done").length,
     [results]
   );
-  const progress = Math.round((doneCount / STATIONS.length) * 100);
+  const progress = Math.round((doneCount / Math.max(shots.length, 1)) * 100);
+  const selected = shots.find((s) => s.id === selectedId) || shots[0];
+  const selectedResult = results[selected?.id ?? 1];
 
   function persistKey(value: string) {
     setApiKey(value);
@@ -67,60 +97,92 @@ export default function App() {
     else localStorage.removeItem(STORAGE_KEY);
   }
 
-  function onPickReference(file: File | null) {
-    if (referencePreview) URL.revokeObjectURL(referencePreview);
-    if (!file) {
-      setReferenceFile(null);
-      setReferencePreview(null);
-      return;
-    }
-    setReferenceFile(file);
-    setReferencePreview(URL.createObjectURL(file));
+  function addReferences(files: FileList | File[] | null) {
+    if (!files) return;
+    const incoming = Array.from(files).filter((f) =>
+      /^image\/(png|jpeg|jpg|webp)$/i.test(f.type)
+    );
+    if (!incoming.length) return;
+    const merged = [...referenceFiles, ...incoming].slice(0, 14);
+    for (const url of referencePreviews) URL.revokeObjectURL(url);
+    setReferenceFiles(merged);
+    setReferencePreviews(merged.map((f) => URL.createObjectURL(f)));
   }
 
-  function patchResult(id: number, patch: Partial<StationResult>) {
+  function removeReference(index: number) {
+    const nextFiles = referenceFiles.filter((_, i) => i !== index);
+    for (const url of referencePreviews) URL.revokeObjectURL(url);
+    setReferenceFiles(nextFiles);
+    setReferencePreviews(nextFiles.map((f) => URL.createObjectURL(f)));
+  }
+
+  function clearReferences() {
+    for (const url of referencePreviews) URL.revokeObjectURL(url);
+    setReferenceFiles([]);
+    setReferencePreviews([]);
+  }
+
+  function patchResult(id: number, patch: Partial<ShotResult>) {
     setResults((prev) => ({
       ...prev,
       [id]: { ...prev[id], ...patch },
     }));
   }
 
-  async function runOne(stationId: number, signal?: AbortSignal) {
-    if (!apiKey.trim()) {
-      throw new Error("Wklej klucz OpenAI API.");
+  function setPrompt(id: number, value: string) {
+    setPrompts((prev) => ({ ...prev, [id]: value }));
+  }
+
+  function resetPrompt(id: number) {
+    const shot = shots.find((s) => s.id === id);
+    if (!shot) return;
+    setPrompt(id, shot.defaultPrompt);
+  }
+
+  async function runOne(shotId: number, signal?: AbortSignal) {
+    if (!apiKey.trim()) throw new Error("Wklej klucz Gemini API.");
+    if (!referenceFiles.length) {
+      throw new Error("Wgraj zdjęcia referencyjne motocykla.");
     }
 
-    patchResult(stationId, { status: "running", error: undefined });
-    setActiveId(stationId);
+    patchResult(shotId, { status: "running", error: undefined });
+    setActiveId(shotId);
 
-    const data = await generateStation(
+    const data = await generateShot(
       {
-        stationId,
+        shotId,
         apiKey: apiKey.trim(),
         styleNotes,
+        customPrompt: prompts[shotId] || "",
         model,
-        quality,
-        size,
-        referenceFile,
+        thinkingLevel,
+        aspectRatio,
+        imageSize,
+        referenceFiles,
       },
       signal
     );
 
     const url = `data:${data.mimeType};base64,${data.imageBase64}`;
-    patchResult(stationId, { status: "done", imageUrl: url, error: undefined });
+    patchResult(shotId, {
+      status: "done",
+      imageUrl: url,
+      error: undefined,
+      prompt: data.prompt,
+    });
     return url;
   }
 
-  async function handleGenerateOne(stationId: number) {
+  async function handleGenerateOne(shotId: number) {
     setGlobalError(null);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      await runOne(stationId, controller.signal);
+      await runOne(shotId, controller.signal);
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       const message = (error as Error).message || "Błąd generowania";
-      patchResult(stationId, { status: "error", error: message });
+      patchResult(shotId, { status: "error", error: message });
       setGlobalError(message);
     } finally {
       setActiveId(null);
@@ -130,7 +192,11 @@ export default function App() {
 
   async function handleGenerateAll() {
     if (!apiKey.trim()) {
-      setGlobalError("Wklej klucz OpenAI API.");
+      setGlobalError("Wklej klucz Gemini API.");
+      return;
+    }
+    if (!referenceFiles.length) {
+      setGlobalError("Wgraj zdjęcia referencyjne motocykla.");
       return;
     }
 
@@ -141,7 +207,7 @@ export default function App() {
 
     setResults((prev) => {
       const next = { ...prev };
-      for (const s of STATIONS) {
+      for (const s of shots) {
         if (next[s.id].status !== "done") {
           next[s.id] = { ...next[s.id], status: "queued", error: undefined };
         }
@@ -150,17 +216,18 @@ export default function App() {
     });
 
     try {
-      for (const station of STATIONS) {
+      for (const shot of shots) {
         if (controller.signal.aborted) break;
-        const existing = resultsRef.current[station.id];
+        const existing = resultsRef.current[shot.id];
         if (existing?.status === "done" && existing.imageUrl) continue;
+        setSelectedId(shot.id);
         try {
-          await runOne(station.id, controller.signal);
+          await runOne(shot.id, controller.signal);
         } catch (error) {
           if ((error as Error).name === "AbortError") break;
           const message = (error as Error).message || "Błąd generowania";
-          patchResult(station.id, { status: "error", error: message });
-          setGlobalError(`Stacja ${station.id}: ${message}`);
+          patchResult(shot.id, { status: "error", error: message });
+          setGlobalError(`Kadr ${shot.id}: ${message}`);
         }
       }
     } finally {
@@ -176,7 +243,7 @@ export default function App() {
     setActiveId(null);
     setResults((prev) => {
       const next = { ...prev };
-      for (const s of STATIONS) {
+      for (const s of shots) {
         if (next[s.id].status === "queued" || next[s.id].status === "running") {
           next[s.id] = { ...next[s.id], status: "idle" };
         }
@@ -185,43 +252,35 @@ export default function App() {
     });
   }
 
-  function handleClear() {
+  function handleClearResults() {
     handleStop();
-    setResults(emptyResults());
+    setResults(emptyResults(shots));
     setGlobalError(null);
   }
 
   async function downloadAll() {
     const zip = new JSZip();
     let count = 0;
-    for (const station of STATIONS) {
-      const item = results[station.id];
+    for (const shot of shots) {
+      const item = results[shot.id];
       if (item.status !== "done" || !item.imageUrl) continue;
       const res = await fetch(item.imageUrl);
       const blob = await res.blob();
-      const name = `${String(station.id).padStart(2, "0")}-${station.title
-        .toLowerCase()
-        .replace(/[^a-z0-9ąćęłńóśźż]+/gi, "-")}.png`;
-      zip.file(name, blob);
+      zip.file(`${shot.slug}.png`, blob);
       count += 1;
     }
     if (!count) {
-      setGlobalError("Brak gotowych stacji do pobrania.");
+      setGlobalError("Brak gotowych kadrów do pobrania.");
       return;
     }
     const archive = await zip.generateAsync({ type: "blob" });
-    saveAs(archive, "stacje-krzyzowe.zip");
+    saveAs(archive, "moto-aukcja-sesja.zip");
   }
 
-  function downloadOne(stationId: number, title: string) {
-    const item = results[stationId];
+  function downloadOne(shot: ShotMeta) {
+    const item = results[shot.id];
     if (!item.imageUrl) return;
-    saveAs(
-      item.imageUrl,
-      `${String(stationId).padStart(2, "0")}-${title
-        .toLowerCase()
-        .replace(/[^a-z0-9ąćęłńóśźż]+/gi, "-")}.png`
-    );
+    saveAs(item.imageUrl, `${shot.slug}.png`);
   }
 
   const busy = runningAll || activeId !== null;
@@ -230,11 +289,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-kicker">Via Crucis · OpenAI</div>
-          <h1>Stacje Krzyżowe</h1>
+          <p className="brand-kicker">Nano Banana 3 · Gemini</p>
+          <h1>Moto Auction Studio</h1>
           <p>
-            Wgraj referencję stylu, podłącz klucz API i wygeneruj wszystkie 14
-            stacji jednym kliknięciem.
+            Wgraj zdjęcia motocykla, dopracuj prompt każdego kadru i wygeneruj
+            12 studyjnych ujęć pod aukcję.
           </p>
         </div>
         <div className="top-actions">
@@ -247,9 +306,9 @@ export default function App() {
               className="btn btn-primary"
               type="button"
               onClick={handleGenerateAll}
-              disabled={!apiKey.trim()}
+              disabled={!apiKey.trim() || referenceFiles.length === 0}
             >
-              Generuj wszystkie →
+              Generuj 12 kadrów
             </button>
           )}
           <button
@@ -258,7 +317,7 @@ export default function App() {
             onClick={downloadAll}
             disabled={doneCount === 0}
           >
-            Pobierz ZIP ({doneCount}/14)
+            Pobierz ZIP ({doneCount}/{shots.length})
           </button>
         </div>
       </header>
@@ -268,23 +327,23 @@ export default function App() {
           <h2>Ustawienia</h2>
 
           <div className="field">
-            <label htmlFor="apiKey">Klucz OpenAI API</label>
+            <label htmlFor="apiKey">Klucz Gemini API</label>
             <input
               id="apiKey"
               type="password"
               autoComplete="off"
-              placeholder="sk-..."
+              placeholder="AIza..."
               value={apiKey}
               onChange={(e) => persistKey(e.target.value)}
             />
             <p className="hint">
-              Klucz zostaje w przeglądarce (localStorage) i idzie tylko do lokalnego
-              serwera.
+              Paid Tier z AI Studio. Klucz zostaje w przeglądarce i idzie tylko
+              do lokalnego serwera.
             </p>
           </div>
 
           <div className="field">
-            <label>Referencja stylu</label>
+            <label>Referencje motocykla (do 14)</label>
             <div
               className={`dropzone${dragging ? " is-dragging" : ""}`}
               onDragOver={(e) => {
@@ -295,47 +354,61 @@ export default function App() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                const file = e.dataTransfer.files?.[0];
-                if (file) onPickReference(file);
+                addReferences(e.dataTransfer.files);
               }}
             >
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                onChange={(e) => onPickReference(e.target.files?.[0] || null)}
+                multiple
+                onChange={(e) => {
+                  addReferences(e.target.files);
+                  e.target.value = "";
+                }}
               />
-              {referencePreview ? (
-                <img
-                  className="dropzone-preview"
-                  src={referencePreview}
-                  alt="Referencja stylu"
-                />
-              ) : (
-                <div className="dropzone-empty">
-                  <strong>Upuść obraz stacji</strong>
-                  <span>PNG / JPG — styl, kolorystyka, klimat</span>
-                </div>
-              )}
+              <div className="dropzone-empty">
+                <strong>Upuść zdjęcia tego samego moto</strong>
+                <span>Bok, przód, detale, okleiny — im więcej, tym wierniej</span>
+              </div>
             </div>
-            {referenceFile ? (
+            {referencePreviews.length > 0 ? (
+              <div className="ref-grid">
+                {referencePreviews.map((url, index) => (
+                  <button
+                    key={url}
+                    type="button"
+                    className="ref-thumb"
+                    onClick={() => removeReference(index)}
+                    title="Usuń"
+                  >
+                    <img src={url} alt={`Referencja ${index + 1}`} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {referenceFiles.length > 0 ? (
               <button
                 className="btn btn-ghost"
                 type="button"
-                onClick={() => onPickReference(null)}
+                onClick={clearReferences}
                 style={{ marginTop: "0.35rem" }}
               >
-                Usuń referencję
+                Wyczyść referencje ({referenceFiles.length})
               </button>
             ) : null}
           </div>
 
           <div className="field">
-            <label htmlFor="styleNotes">Dopisek do promptu</label>
+            <label htmlFor="styleNotes">Wspólny dopisek do promptów</label>
             <textarea
               id="styleNotes"
               value={styleNotes}
               onChange={(e) => setStyleNotes(e.target.value)}
+              rows={4}
             />
+            <p className="hint">
+              Dopisek doklejany do promptu każdego kadru (także po Twojej edycji).
+            </p>
           </div>
 
           <div className="row-2">
@@ -346,45 +419,59 @@ export default function App() {
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
               >
-                <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
-                <option value="gpt-image-2.5-flare">gpt-image-2.5-flare</option>
-                <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</option>
-                <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
-                <option value="gpt-image-1.5">gpt-image-1.5</option>
+                <option value="gemini-nano-banana-3">gemini-nano-banana-3</option>
+                <option value="gemini-nano-banana-2.1">
+                  gemini-nano-banana-2.1
+                </option>
               </select>
             </div>
             <div className="field">
-              <label htmlFor="quality">Jakość</label>
+              <label htmlFor="thinking">Thinking</label>
               <select
-                id="quality"
-                value={quality}
-                onChange={(e) => setQuality(e.target.value)}
+                id="thinking"
+                value={thinkingLevel}
+                onChange={(e) => setThinkingLevel(e.target.value)}
               >
-                <option value="high">high</option>
+                <option value="high">high (wierność detali)</option>
                 <option value="medium">medium</option>
-                <option value="low">low</option>
+                <option value="minimal">minimal</option>
               </select>
             </div>
           </div>
 
-          <div className="field">
-            <label htmlFor="size">Format</label>
-            <select
-              id="size"
-              value={size}
-              onChange={(e) => setSize(e.target.value)}
-            >
-              <option value="1024x1536">1024×1536 (pion)</option>
-              <option value="1024x1024">1024×1024</option>
-              <option value="1536x1024">1536×1024 (poziom)</option>
-            </select>
+          <div className="row-2">
+            <div className="field">
+              <label htmlFor="aspect">Proporcje</label>
+              <select
+                id="aspect"
+                value={aspectRatio}
+                onChange={(e) => setAspectRatio(e.target.value)}
+              >
+                <option value="4:3">4:3</option>
+                <option value="3:2">3:2</option>
+                <option value="16:9">16:9</option>
+                <option value="1:1">1:1</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="size">Rozdzielczość</label>
+              <select
+                id="size"
+                value={imageSize}
+                onChange={(e) => setImageSize(e.target.value)}
+              >
+                <option value="1K">1K</option>
+                <option value="2K">2K</option>
+                <option value="4K">4K</option>
+              </select>
+            </div>
           </div>
 
           <div className="progress-block">
             <div className="progress-meta">
-              <span>{runningAll ? "Generowanie…" : "Postęp serii"}</span>
+              <span>{runningAll ? "Generowanie sesji…" : "Postęp sesji"}</span>
               <span>
-                {doneCount}/14 · {progress}%
+                {doneCount}/{shots.length} · {progress}%
               </span>
             </div>
             <div className="progress-track" aria-hidden>
@@ -395,7 +482,7 @@ export default function App() {
           <button
             className="btn btn-ghost"
             type="button"
-            onClick={handleClear}
+            onClick={handleClearResults}
             disabled={busy}
           >
             Wyczyść wyniki
@@ -404,65 +491,127 @@ export default function App() {
           {globalError ? <div className="error-banner">{globalError}</div> : null}
         </aside>
 
-        <section className="station-grid" aria-label="14 stacji">
-          {STATIONS.map((station) => {
-            const item = results[station.id];
-            const status = item.status;
-            return (
-              <article
-                key={station.id}
-                className={`station-card${status === "running" ? " is-running" : ""}${
-                  status === "done" ? " is-done" : ""
-                }${status === "error" ? " is-error" : ""}`}
-              >
-                <div className="station-frame">
-                  <div className="arch">
-                    {item.imageUrl ? (
-                      <img src={item.imageUrl} alt={station.title} />
-                    ) : (
-                      <div className="arch-placeholder">{roman(station.id)}</div>
-                    )}
+        <section className="workspace">
+          <div className="shot-rail" aria-label="12 kadrów">
+            {shots.map((shot) => {
+              const item = results[shot.id];
+              return (
+                <button
+                  key={shot.id}
+                  type="button"
+                  className={`shot-chip${selectedId === shot.id ? " is-active" : ""}${
+                    item.status === "done" ? " is-done" : ""
+                  }${item.status === "running" ? " is-running" : ""}${
+                    item.status === "error" ? " is-error" : ""
+                  }`}
+                  onClick={() => setSelectedId(shot.id)}
+                >
+                  <span className="shot-num">{String(shot.id).padStart(2, "0")}</span>
+                  <span className="shot-label">{shot.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {selected ? (
+            <article className="shot-editor">
+              <div className="shot-preview">
+                {selectedResult?.imageUrl ? (
+                  <img src={selectedResult.imageUrl} alt={selected.title} />
+                ) : (
+                  <div className="shot-placeholder">
+                    <span>{String(selected.id).padStart(2, "0")}</span>
+                    <p>{selected.title}</p>
                   </div>
-                  {status !== "idle" ? (
-                    <span className={`status-pill ${status}`}>
-                      {status === "queued" && "w kolejce"}
-                      {status === "running" && "generuję"}
-                      {status === "done" && "gotowe"}
-                      {status === "error" && "błąd"}
-                    </span>
-                  ) : null}
+                )}
+                {selectedResult?.status && selectedResult.status !== "idle" ? (
+                  <span className={`status-pill ${selectedResult.status}`}>
+                    {selectedResult.status === "queued" && "w kolejce"}
+                    {selectedResult.status === "running" && "generuję"}
+                    {selectedResult.status === "done" && "gotowe"}
+                    {selectedResult.status === "error" && "błąd"}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="shot-controls">
+                <div className="shot-heading">
+                  <h2>
+                    {String(selected.id).padStart(2, "0")}. {selected.title}
+                  </h2>
+                  <p>
+                    Edytuj prompt tego kadru przed generowaniem. Każde zdjęcie
+                    lecimy osobno.
+                  </p>
                 </div>
-                <div className="station-meta">
-                  <div className="num">Stacja {roman(station.id)}</div>
-                  <h3>{station.title}</h3>
-                  {station.latin ? <p className="latin">{station.latin}</p> : null}
-                  {item.error ? (
-                    <p className="hint" style={{ color: "#f0b4a8" }}>
-                      {item.error}
-                    </p>
-                  ) : null}
+
+                <div className="field">
+                  <label htmlFor="shotPrompt">Prompt kadru</label>
+                  <textarea
+                    id="shotPrompt"
+                    className="prompt-box"
+                    value={prompts[selected.id] || ""}
+                    onChange={(e) => setPrompt(selected.id, e.target.value)}
+                    rows={16}
+                  />
                 </div>
-                <div className="station-actions">
+
+                {selectedResult?.error ? (
+                  <p className="hint error-text">{selectedResult.error}</p>
+                ) : null}
+
+                <div className="shot-actions">
                   <button
-                    className="btn btn-ghost"
+                    className="btn btn-primary"
                     type="button"
                     disabled={busy}
-                    onClick={() => handleGenerateOne(station.id)}
+                    onClick={() => handleGenerateOne(selected.id)}
                   >
-                    {item.imageUrl ? "Ponów" : "Generuj"}
+                    {selectedResult?.imageUrl ? "Ponów ten kadr" : "Generuj ten kadr"}
                   </button>
                   <button
                     className="btn btn-ghost"
                     type="button"
-                    disabled={!item.imageUrl}
-                    onClick={() => downloadOne(station.id, station.title)}
+                    disabled={!selected.defaultPrompt}
+                    onClick={() => resetPrompt(selected.id)}
                   >
-                    Pobierz
+                    Przywróć domyślny prompt
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    disabled={!selectedResult?.imageUrl}
+                    onClick={() => downloadOne(selected)}
+                  >
+                    Pobierz PNG
                   </button>
                 </div>
-              </article>
-            );
-          })}
+              </div>
+            </article>
+          ) : null}
+
+          <div className="result-grid" aria-label="Podgląd sesji">
+            {shots.map((shot) => {
+              const item = results[shot.id];
+              return (
+                <button
+                  key={`grid-${shot.id}`}
+                  type="button"
+                  className={`result-card${item.status === "done" ? " is-done" : ""}`}
+                  onClick={() => setSelectedId(shot.id)}
+                >
+                  <div className="result-frame">
+                    {item.imageUrl ? (
+                      <img src={item.imageUrl} alt={shot.title} />
+                    ) : (
+                      <span>{String(shot.id).padStart(2, "0")}</span>
+                    )}
+                  </div>
+                  <span>{shot.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </section>
       </div>
     </div>
