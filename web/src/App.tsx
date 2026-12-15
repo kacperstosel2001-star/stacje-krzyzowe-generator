@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import { fetchShots, generateShot } from "./api";
+import { fetchShots, generateShot, MAX_REFERENCES_PER_REQUEST } from "./api";
 import {
   FALLBACK_SHOTS,
   type ShotMeta,
@@ -395,6 +395,18 @@ export default function App() {
               >
                 Wyczyść referencje ({referenceFiles.length})
               </button>
+            ) : null}
+            {referenceFiles.length > MAX_REFERENCES_PER_REQUEST ? (
+              <p className="hint">
+                Wgrano {referenceFiles.length}. Na jedno wywołanie Gemini bierze
+                pierwsze {MAX_REFERENCES_PER_REQUEST} (kolejność = priorytet).
+                Duże pliki kompresujemy przed wysyłką.
+              </p>
+            ) : referenceFiles.length > 0 ? (
+              <p className="hint">
+                Duże pliki są kompresowane przed wysyłką, żeby uniknąć zerwania
+                połączenia.
+              </p>
             ) : null}
           </div>
 

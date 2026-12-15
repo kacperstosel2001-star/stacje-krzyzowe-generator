@@ -223,6 +223,12 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Moto Auction Studio API → http://localhost:${PORT}`);
 });
+
+// Nano Banana + wiele referencji potrafi trwać kilka minut.
+server.requestTimeout = 10 * 60 * 1000;
+server.headersTimeout = 10 * 60 * 1000 + 5_000;
+server.keepAliveTimeout = 75_000;
+server.timeout = 10 * 60 * 1000;
