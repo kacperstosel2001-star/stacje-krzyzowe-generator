@@ -4,7 +4,7 @@ Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję spr
 
 ## Co robi
 
-- wgrywasz **zdjęcia referencyjne** tego samego motocykla (do 30; na request idzie max 16)
+- wgrywasz **zdjęcia referencyjne** tego samego motocykla (max 16)
 - podpinasz klucz OpenAI
 - generujesz **pojedynczo**: referencje + poprzedni kadr jako kotwica tożsamości
 - każdy kadr ma **edytowalny prompt** z twardym lockiem napisów/oklein

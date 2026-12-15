@@ -108,7 +108,7 @@ export default function App() {
       /^image\/(png|jpeg|jpg|webp)$/i.test(f.type)
     );
     if (!incoming.length) return;
-    const merged = [...referenceFiles, ...incoming].slice(0, 30);
+    const merged = [...referenceFiles, ...incoming].slice(0, MAX_REFERENCES_PER_REQUEST);
     for (const url of referencePreviews) URL.revokeObjectURL(url);
     setReferenceFiles(merged);
     setReferencePreviews(merged.map((f) => URL.createObjectURL(f)));
@@ -369,7 +369,7 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label>Referencje motocykla (do 30)</label>
+            <label>Referencje motocykla (do 16)</label>
             <div
               className={`dropzone${dragging ? " is-dragging" : ""}`}
               onDragOver={(e) => {
