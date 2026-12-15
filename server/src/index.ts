@@ -42,30 +42,25 @@ function createClient(apiKey: string) {
 
 function extractImage(interaction: unknown): { b64: string; mime: string } | null {
   const record = interaction as {
-    outputs?: ImagePart[];
     output_image?: ImagePart;
-    steps?: Array<{ type?: string; content?: ImagePart[] }>;
+    outputImage?: ImagePart;
+    steps?: Array<{
+      type?: string;
+      content?: ImagePart[];
+    }>;
   };
 
-  const fromOutputs = [...(record.outputs || [])]
-    .reverse()
-    .find((part) => part?.type === "image" && part.data);
-  if (fromOutputs?.data) {
+  const sugar = record.output_image || record.outputImage;
+  if (sugar?.data) {
     return {
-      b64: fromOutputs.data,
-      mime: fromOutputs.mime_type || "image/png",
-    };
-  }
-
-  if (record.output_image?.data) {
-    return {
-      b64: record.output_image.data,
-      mime: record.output_image.mime_type || "image/png",
+      b64: sugar.data,
+      mime: sugar.mime_type || "image/png",
     };
   }
 
   if (Array.isArray(record.steps)) {
     for (const step of [...record.steps].reverse()) {
+      if (step.type && step.type !== "model_output") continue;
       const imagePart = [...(step.content || [])]
         .reverse()
         .find((part) => part?.type === "image" && part.data);
@@ -81,8 +76,38 @@ function extractImage(interaction: unknown): { b64: string; mime: string } | nul
   return null;
 }
 
+function getErrorMessage(error: unknown): string {
+  if (!error || typeof error !== "object") {
+    return "Nie udało się wygenerować zdjęcia.";
+  }
+  const err = error as {
+    status?: number;
+    message?: string;
+    error?: { message?: string; code?: string };
+  };
+  const nested = err.error?.message;
+  if (nested) return nested;
+  if (err.message) {
+    // SDK sometimes stringifies the whole JSON body into message
+    try {
+      const parsed = JSON.parse(err.message) as {
+        error?: { message?: string };
+      };
+      if (parsed.error?.message) return parsed.error.message;
+    } catch {
+      /* plain string */
+    }
+    return err.message;
+  }
+  return "Nie udało się wygenerować zdjęcia.";
+}
+
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, provider: "gemini-nano-banana-3" });
+  res.json({
+    ok: true,
+    provider: "gemini-nano-banana-3",
+    sdk: "@google/genai",
+  });
 });
 
 app.get("/api/shots", (_req, res) => {
@@ -159,17 +184,14 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
       })),
     ];
 
+    // New Interactions schema (SDK >= 2.0): image settings live in response_format,
+    // not generation_config.image_config. Do not send response_modalities.
     const interaction = await ai.interactions.create({
       model,
       input,
       generation_config: {
         thinking_level: thinkingLevel as "minimal" | "medium" | "high",
-        image_config: {
-          aspect_ratio: aspectRatio as "4:3" | "3:2" | "16:9" | "1:1",
-          image_size: imageSize as "1K" | "2K" | "4K",
-        },
       },
-      response_modalities: ["image"],
       response_format: {
         type: "image",
         mime_type: "image/png",
@@ -193,14 +215,9 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
       prompt,
     });
   } catch (error) {
-    const err = error as {
-      status?: number;
-      message?: string;
-      error?: { message?: string };
-    };
+    const err = error as { status?: number };
     const status = err.status && err.status >= 400 ? err.status : 500;
-    const message =
-      err.error?.message || err.message || "Nie udało się wygenerować zdjęcia.";
+    const message = getErrorMessage(error);
     console.error("[generate]", message);
     res.status(status).json({ error: message });
   }
