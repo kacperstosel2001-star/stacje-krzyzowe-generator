@@ -1,5 +1,4 @@
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -20,7 +19,7 @@ dotenv.config();
 const app = express();
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024, files: 16 },
+  limits: { fileSize: 20 * 1024 * 1024, files: 14 },
 });
 
 app.use(cors());
@@ -29,22 +28,9 @@ app.use(express.json({ limit: "2mb" }));
 const PORT = Number(process.env.PORT || 8787);
 const DEFAULT_DIRECTOR = "gpt-6.3-astra";
 const DEFAULT_DIRECT_IMAGE_MODEL = "gpt-image-2.6-sunburst";
+/** Interactions API — ten sam mechanizm stanu co czat Gemini. */
 const DEFAULT_GEMINI_MODEL = "gemini-nano-banana-3";
-const MAX_REFS_PER_CALL = 16;
-
-type GeminiChat = ReturnType<InstanceType<typeof GoogleGenAI>["chats"]["create"]>;
-const geminiChats = new Map<
-  string,
-  { chat: GeminiChat; model: string; createdAt: number }
->();
-
-function pruneGeminiChats() {
-  const maxAge = 2 * 60 * 60 * 1000;
-  const now = Date.now();
-  for (const [id, entry] of geminiChats) {
-    if (now - entry.createdAt > maxAge) geminiChats.delete(id);
-  }
-}
+const MAX_REFS_PER_CALL = 14; // limit Nano Banana na wysokiej wierności obiektów
 
 function requireKey(fromBody: string | undefined, envName: string, label: string) {
   const key = fromBody?.trim() || process.env[envName]?.trim();
@@ -159,23 +145,16 @@ function qualityToGeminiSize(quality: string): "1K" | "2K" | "4K" {
   return "2K";
 }
 
-function extractGeminiImage(response: {
-  candidates?: Array<{
-    content?: { parts?: Array<{ text?: string; inlineData?: { data?: string; mimeType?: string } }> };
-  }>;
+function extractInteractionImage(interaction: {
+  output_image?: { data?: string; mime_type?: string } | null;
+  output_text?: string;
 }): { b64: string | null; mimeType: string; text: string } {
-  const parts = response.candidates?.[0]?.content?.parts || [];
-  const texts: string[] = [];
-  let b64: string | null = null;
-  let mimeType = "image/png";
-  for (const part of parts) {
-    if (part.text) texts.push(part.text);
-    if (part.inlineData?.data && !b64) {
-      b64 = part.inlineData.data;
-      mimeType = part.inlineData.mimeType || "image/png";
-    }
-  }
-  return { b64, mimeType, text: texts.join("\n").trim() };
+  const img = interaction.output_image;
+  return {
+    b64: img?.data || null,
+    mimeType: img?.mime_type || "image/jpeg",
+    text: interaction.output_text || "",
+  };
 }
 
 app.get("/api/health", (_req, res) => {
@@ -202,7 +181,7 @@ app.get("/api/shots", (_req, res) => {
 app.post(
   "/api/generate",
   upload.fields([
-    { name: "references", maxCount: 16 },
+    { name: "references", maxCount: 14 },
     { name: "anchor", maxCount: 1 },
   ]),
   async (req, res) => {
@@ -282,7 +261,7 @@ app.post(
         `[generate] shot=${shot.id} engine=${engine} model=${requestedModel || "default"} quality=${rawQuality} size=${size} refs=${references.length} chained=${chained}`
       );
 
-      // ---------- Nano Banana 3 — czat Gemini ----------
+      // ---------- Nano Banana 3 — Interactions API (jak czat Gemini) ----------
       if (engine === "gemini") {
         const geminiKey = requireKey(
           apiKeyBody,
@@ -298,91 +277,48 @@ app.post(
             : DEFAULT_GEMINI_MODEL;
 
         const ai = getGeminiClient(geminiKey);
-        pruneGeminiChats();
-
         const aspectRatio = sizeToAspectRatio(size);
         const imageSize = qualityToGeminiSize(rawQuality);
-        const chatConfig = {
-          responseModalities: ["TEXT", "IMAGE"] as Array<"TEXT" | "IMAGE">,
-          imageConfig: {
-            aspectRatio,
-            imageSize,
-          },
-        };
+        const thinkingLevel =
+          rawQuality === "low" ? "medium" : ("high" as const);
 
-        type Part =
-          | { text: string }
-          | { inlineData: { mimeType: string; data: string } };
+        type InteractionInput =
+          | { type: "text"; text: string }
+          | { type: "image"; data: string; mime_type: string };
 
-        let sessionId = previousResponseId;
-        let chat = sessionId ? geminiChats.get(sessionId)?.chat : undefined;
+        const input: InteractionInput[] = [{ type: "text", text: prompt }];
 
-        if (!chat) {
-          sessionId = randomUUID();
-          chat = ai.chats.create({
-            model: geminiModel,
-            config: chatConfig,
-          });
-          geminiChats.set(sessionId, {
-            chat,
-            model: geminiModel,
-            createdAt: Date.now(),
-          });
-
-          const message: Part[] = [];
+        // Pierwszy turn: wrzuć referencje jak w czacie. Follow-up trzyma stan
+        // po stronie Google przez previous_interaction_id (bez lokalnej Map).
+        if (!chained) {
           const filesForInput = [...references];
           if (anchor) filesForInput.unshift(anchor);
           for (const file of filesForInput.slice(0, MAX_REFS_PER_CALL)) {
-            message.push({
-              inlineData: {
-                mimeType: file.mimetype || "image/jpeg",
-                data: file.buffer.toString("base64"),
-              },
+            input.push({
+              type: "image",
+              data: file.buffer.toString("base64"),
+              mime_type: file.mimetype || "image/jpeg",
             });
           }
-          message.push({ text: prompt });
-
-          const response = await chat.sendMessage({
-            message,
-            config: chatConfig,
-          });
-          const extracted = extractGeminiImage(response);
-          if (!extracted.b64) {
-            const detail = extracted.text
-              ? ` Gemini: ${extracted.text.slice(0, 400)}`
-              : "";
-            res.status(502).json({
-              error: `Nano Banana 3 nie zwróciło obrazu.${detail}`,
-            });
-            return;
-          }
-
-          res.json({
-            shotId: shot.id,
-            title: shot.title,
-            slug: shot.slug,
-            imageBase64: extracted.b64,
-            mimeType: extracted.mimeType,
-            prompt,
-            chained: false,
-            referencesUsed: Math.min(
-              references.length + (anchor ? 1 : 0),
-              MAX_REFS_PER_CALL
-            ),
-            model: geminiModel,
-            director: null,
-            responseId: sessionId,
-            engine: "gemini",
-          });
-          return;
         }
 
-        // Follow-up in the same Gemini chat (jak w aplikacji Gemini)
-        const response = await chat.sendMessage({
-          message: prompt,
-          config: chatConfig,
+        const interaction = await ai.interactions.create({
+          model: geminiModel,
+          input,
+          previous_interaction_id: chained ? previousResponseId : undefined,
+          generation_config: {
+            thinking_level: thinkingLevel,
+          },
+          response_format: {
+            type: "image",
+            mime_type: "image/jpeg",
+            aspect_ratio: aspectRatio,
+            image_size: imageSize,
+            background: "opaque",
+          },
         });
-        const extracted = extractGeminiImage(response);
+
+        const extracted = extractInteractionImage(interaction);
         if (!extracted.b64) {
           const detail = extracted.text
             ? ` Gemini: ${extracted.text.slice(0, 400)}`
@@ -400,11 +336,16 @@ app.post(
           imageBase64: extracted.b64,
           mimeType: extracted.mimeType,
           prompt,
-          chained: true,
-          referencesUsed: 0,
+          chained,
+          referencesUsed: chained
+            ? 0
+            : Math.min(
+                references.length + (anchor ? 1 : 0),
+                MAX_REFS_PER_CALL
+              ),
           model: geminiModel,
           director: null,
-          responseId: sessionId,
+          responseId: interaction.id,
           engine: "gemini",
         });
         return;

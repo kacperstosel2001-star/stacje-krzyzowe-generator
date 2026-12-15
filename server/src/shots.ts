@@ -3,7 +3,7 @@ export type Shot = {
   slug: string;
   title: string;
   shortLabel: string;
-  /** Krótki opis kadru — jak w udanym prompcie użytkownika z czatu Gemini */
+  /** Dokładnie jak w udanym prompcie z czatu Gemini */
   brief: string;
 };
 
@@ -96,17 +96,32 @@ export const SHOTS: Shot[] = [
   },
 ];
 
-/** Krótki brief jak w czacie Gemini — bez angielskich „locków”. */
+/** Pełny brief jak w czacie Gemini (dokładny wzorzec użytkownika). */
 export const AUCTION_SESSION_BRIEF = `Na podstawie załączonych zdjęć motocykla stwórz profesjonalną sesję fotograficzną przeznaczoną do aukcji sprzedażowej.
 
-CEL: realistyczne zdjęcia produktowe TEGO SAMEGO motocykla z różnych perspektyw i detali.
+CEL: Wygeneruj zestaw realistycznych zdjęć produktowych tego samego motocykla, przedstawiających go z różnych perspektyw oraz pokazujących najważniejsze detale.
 
 TŁO I STYL:
 - Czyste, jednolite białe tło (#FFFFFF).
 - Jasne, profesjonalne oświetlenie studyjne.
 - Naturalny, delikatny cień pod motocyklem.
-- Fotorealistyczna jakość aparatem — nie render 3D ani ilustracja.
+- Fotorealistyczna jakość, jak w profesjonalnym studiu fotograficznym.
+- Motocykl ma być wyraźny, ostry i dobrze oświetlony.
 - Bez dodatkowych przedmiotów, dekoracji, napisów i znaków wodnych.
+
+WYKONAJ NASTĘPUJĄCE KADRY:
+1. Cały motocykl – lewy bok, idealnie widoczny profil.
+2. Cały motocykl – przód, centralnie na wprost.
+3. Cały motocykl – prawy bok, idealnie widoczny profil.
+4. Cały motocykl – tył, centralnie na wprost.
+5. Cały motocykl – przedni lewy skos, perspektywa 45 stopni.
+6. Cały motocykl – tylny prawy skos, perspektywa 45 stopni.
+7. Zbliżenie kierownicy – manetki, klamki, przełączniki, lusterka i zegary.
+8. Zbliżenie przedniej opony – bieżnik i stan ogumienia.
+9. Zbliżenie tylnej opony – bieżnik i stan ogumienia.
+10. Zbliżenie przednich hamulców – tarcza, zacisk i elementy układu hamulcowego.
+11. Zbliżenie tylnych hamulców – tarcza i zacisk.
+12. Zbliżenie całego kokpitu – licznik, wyświetlacz i zegary.
 
 NAJWAŻNIEJSZE ZASADY:
 - Zachowaj dokładnie ten sam motocykl co na zdjęciach referencyjnych.
@@ -115,9 +130,11 @@ NAJWAŻNIEJSZE ZASADY:
 - Zachowaj oryginalne felgi, opony, kierownicę, lusterka, lampy i wydech.
 - Nie wymyślaj detali, których nie widać na zdjęciach.
 - Nie poprawiaj ani nie maskuj uszkodzeń.
-- Okleiny, wzory, napisy i rozmieszczenie części (np. wyświetlacz) dopasuj mega dokładnie 1:1.
+- Nie zmieniaj konstrukcji motocykla.
+- Dokładnie dopasuj okleiny, wzory, napisy i rozmieszczenie części (np. wyświetlacz) — mega dokładnie 1:1.
 
-FORMAT: jedno osobne zdjęcie, proporcje ~3:2, ten sam styl i białe tło.`;
+Każdy kadr ma wyglądać jak prawdziwe zdjęcie wykonane aparatem fotograficznym, a nie render 3D ani ilustracja.
+FORMAT: Każdy kadr jako osobne zdjęcie, najlepiej w proporcjach 4:3 lub 3:2. Wszystkie zdjęcia mają mieć identyczny styl, białe tło i spójne oświetlenie.`;
 
 export function buildShotPrompt(
   shot: Shot,
@@ -130,30 +147,29 @@ export function buildShotPrompt(
     : "";
 
   if (engine === "gemini") {
+    // Jak w czacie: najpierw cały brief sesji, potem „zrób tylko ten kadr”.
     if (chained) {
-      return `Teraz wygeneruj TYLKO kadr ${shot.id}/12: ${shot.brief}
+      return `Teraz zrób wyłącznie kadr ${shot.id}/12: ${shot.brief}
 
-Ten sam motocykl i te same okleiny/napisy 1:1 jak w poprzednich kadrach tej rozmowy.
-Jedno zdjęcie, białe tło #FFFFFF, fotoreal, bez tekstu na obrazie.${notes}`;
+To ma być osobne jedno zdjęcie. Ten sam motocykl i te same okleiny/napisy 1:1 jak w poprzednich kadrach tej rozmowy. Białe tło #FFFFFF, fotoreal, bez tekstu na obrazie.${notes}`;
     }
     return `${AUCTION_SESSION_BRIEF}
 
-Wygeneruj TYLKO kadr ${shot.id}/12: ${shot.brief}
+Zrób teraz wyłącznie kadr ${shot.id}/12: ${shot.brief}
 
-Jedno osobne zdjęcie. Dokładnie dopasuj okleiny i rozmieszczenie części.${notes}`;
+Jedno osobne zdjęcie (nie generuj jeszcze pozostałych kadrów). Dokładnie dopasuj okleiny i rozmieszczenie części.${notes}`;
   }
 
-  // Astra / Direct — też krótko po polsku (ten sam brief, bez ściany EN)
   if (chained) {
     return `Edytuj poprzednie studio photo w NOWY kąt tego samego moto.
 
 Kadr ${shot.id}/12: ${shot.brief}
-Białe tło #FFFFFF, fotoreal, okleiny 1:1, bez wymyślania detali. Jedno zdjęcie.${notes}`;
+Białe tło #FFFFFF, fotoreal, okleiny 1:1. Jedno zdjęcie.${notes}`;
   }
 
   return `${AUCTION_SESSION_BRIEF}
 
-Wygeneruj TYLKO kadr ${shot.id}/12: ${shot.brief}
+Zrób teraz wyłącznie kadr ${shot.id}/12: ${shot.brief}
 Jedno zdjęcie.${notes}`;
 }
 

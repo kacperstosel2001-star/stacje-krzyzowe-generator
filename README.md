@@ -3,7 +3,7 @@
 Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową.
 
 **Silniki (wybór w UI):**
-- **Nano Banana 3** (`gemini-nano-banana-3`) — czat Gemini (`chats.sendMessage`), krótkie polskie prompty jak w Gemini Chat
+- **Nano Banana 3** (`gemini-nano-banana-3`) — **Interactions API** + `previous_interaction_id` (jak czat Gemini), pełny polski brief aukcyjny
 - **Astra** (`gpt-6.3-astra`) — czat ChatGPT (Responses + `image_generation`)
 - **Direct** — awaryjny `images.edit` OpenAI
 

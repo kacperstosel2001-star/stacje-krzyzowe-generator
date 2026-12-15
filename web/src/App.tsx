@@ -38,9 +38,7 @@ export default function App() {
     () => localStorage.getItem(STORAGE_GEMINI) || ""
   );
   const apiKey = engine === "gemini" ? geminiKey : openaiKey;
-  const [styleNotes, setStyleNotes] = useState(
-    "Dokładnie dopasuj okleiny i napisy 1:1. Nie wymyślaj detali. Nie naprawiaj uszkodzeń."
-  );
+  const [styleNotes, setStyleNotes] = useState("");
   const [director] = useState("gpt-6.3-astra");
   const [model, setModel] = useState(() =>
     engine === "gemini" ? "gemini-nano-banana-3" : "auto"
@@ -452,7 +450,7 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label>Referencje motocykla (do 16)</label>
+            <label>Referencje motocykla (do 14)</label>
             <div
               className={`dropzone${dragging ? " is-dragging" : ""}`}
               onDragOver={(e) => {
@@ -477,7 +475,7 @@ export default function App() {
               />
               <div className="dropzone-empty">
                 <strong>Upuść zdjęcia tego samego moto</strong>
-                <span>Ustaw na początku zdjęcia z okleinami/napisami (max 16)</span>
+                <span>Ustaw na początku zdjęcia z okleinami/napisami (max 14)</span>
               </div>
             </div>
             {referencePreviews.length > 0 ? (
@@ -538,7 +536,7 @@ export default function App() {
               </strong>
               <span>
                 {engine === "gemini"
-                  ? "gemini-nano-banana-3 · chat.sendMessage jak w Gemini"
+                  ? "Interactions API + previous_interaction_id (jak czat Gemini)"
                   : engine === "astra"
                     ? "gpt-6.3-astra · Responses + image_generation"
                     : "images.edit bez czatu"}

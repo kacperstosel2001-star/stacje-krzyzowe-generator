@@ -38,14 +38,19 @@ export type ShotListResponse = {
   }>;
 };
 
-export const MAX_REFERENCES_PER_REQUEST = 16;
+export const MAX_REFERENCES_PER_REQUEST = 14;
 
-async function compressReference(file: File): Promise<File> {
+async function compressReference(
+  file: File,
+  opts?: { gentle?: boolean }
+): Promise<File> {
   if (!file.type.startsWith("image/")) return file;
-  if (file.size < 900_000) return file;
+  // Gemini chat keeps near-original refs — compress less aggressively.
+  const threshold = opts?.gentle ? 2_500_000 : 900_000;
+  if (file.size < threshold) return file;
 
   const bitmap = await createImageBitmap(file);
-  const maxSide = 2048;
+  const maxSide = opts?.gentle ? 3072 : 2048;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -61,8 +66,9 @@ async function compressReference(file: File): Promise<File> {
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
 
+  const quality = opts?.gentle ? 0.94 : 0.88;
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.88)
+    canvas.toBlob(resolve, "image/jpeg", quality)
   );
   if (!blob || blob.size >= file.size) return file;
 
@@ -127,15 +133,21 @@ export async function generateShot(
     form.append("previousResponseId", payload.previousResponseId.trim());
   }
 
-  // Chat engines reuse conversation — skip heavy re-upload on follow-ups.
+  // Gemini/Astra follow-ups reuse server-side chat state — skip re-upload.
   if (!chained || payload.engine === "direct") {
+    const gentle = payload.engine === "gemini";
     const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
-    const compressed = await Promise.all(selected.map(compressReference));
+    const compressed = await Promise.all(
+      selected.map((f) => compressReference(f, { gentle }))
+    );
     for (const file of compressed) {
       form.append("references", file);
     }
     if (payload.anchorFile) {
-      form.append("anchor", await compressReference(payload.anchorFile));
+      form.append(
+        "anchor",
+        await compressReference(payload.anchorFile, { gentle })
+      );
     }
   }
 
