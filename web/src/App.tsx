@@ -67,10 +67,10 @@ export default function App() {
       .then((list) => {
         if (cancelled || !list?.length) return;
         setShots(list);
-        setPrompts((prev) => {
-          const next = { ...prev };
+        setPrompts(() => {
+          const next: Record<number, string> = {};
           for (const shot of list) {
-            if (!next[shot.id]) next[shot.id] = shot.defaultPrompt;
+            next[shot.id] = shot.defaultPrompt;
           }
           return next;
         });
