@@ -520,11 +520,15 @@ export default function App() {
                 onChange={(e) => setQuality(e.target.value)}
               >
                 <option value="high">high</option>
-                <option value="xhigh">xhigh</option>
-                <option value="max">max</option>
+                <option value="xhigh">xhigh (tylko 2.5)</option>
+                <option value="max">max (tylko 2.5)</option>
                 <option value="medium">medium</option>
                 <option value="low">low</option>
+                <option value="auto">auto</option>
               </select>
+              <p className="hint">
+                Dla 2.6 trzymaj <code>high</code> — <code>xhigh</code>/<code>max</code> są tylko dla 2.5 (serwer i tak zredukuje).
+              </p>
             </div>
             <div className="field">
               <label htmlFor="size">Format</label>

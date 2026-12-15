@@ -81,12 +81,16 @@ function extractImageFromResponse(response: {
     type?: string;
     result?: string | null;
     status?: string;
+    error?: { message?: string; code?: string | null; param?: string | null };
     content?: Array<{ type?: string; text?: string }>;
   }>;
-}): { b64: string | null; assistantText: string } {
+}): { b64: string | null; assistantText: string; toolError: string | null } {
   const output = response.output || [];
   const calls = output.filter((item) => item.type === "image_generation_call");
   const withResult = [...calls].reverse().find((item) => item.result);
+  const failed = [...calls]
+    .reverse()
+    .find((item) => item.status === "failed" || item.error?.message);
   const texts: string[] = [];
   for (const item of output) {
     if (item.type !== "message" || !item.content) continue;
@@ -94,14 +98,32 @@ function extractImageFromResponse(response: {
       if (part.type === "output_text" && part.text) texts.push(part.text);
     }
   }
+  let toolError: string | null = null;
+  if (!withResult?.result && failed?.error?.message) {
+    const bits = [failed.error.message];
+    if (failed.error.code) bits.push(`code=${failed.error.code}`);
+    if (failed.error.param) bits.push(`param=${failed.error.param}`);
+    toolError = bits.join(" · ");
+  } else if (!withResult?.result && failed?.status === "failed") {
+    toolError = "image_generation_call status=failed";
+  }
   return {
     b64: withResult?.result || null,
     assistantText: texts.join("\n").trim(),
+    toolError,
   };
 }
 
-function isImage26(model: string) {
-  return /gpt-image-2\.6/.test(model);
+function supportsXhighQuality(model: string) {
+  return /gpt-image-2\.5/.test(model);
+}
+
+function normalizeImageQuality(model: string, quality: string) {
+  const q = quality.trim() || "high";
+  if ((q === "xhigh" || q === "max") && !supportsXhighQuality(model)) {
+    return "high";
+  }
+  return q;
 }
 
 app.get("/api/health", (_req, res) => {
@@ -179,10 +201,11 @@ app.post(
         typeof req.body.model === "string" && req.body.model.trim()
           ? req.body.model.trim()
           : DEFAULT_IMAGE_MODEL;
-      const quality =
+      const rawQuality =
         typeof req.body.quality === "string" && req.body.quality.trim()
           ? req.body.quality.trim()
           : "high";
+      const quality = normalizeImageQuality(imageModel, rawQuality);
       const size =
         typeof req.body.size === "string" && req.body.size.trim()
           ? req.body.size.trim()
@@ -198,6 +221,9 @@ app.post(
         : basePrompt;
 
       const client = getClient(apiKey);
+      console.log(
+        `[generate] shot=${shot.id} engine=${engine} director=${director} model=${imageModel} quality=${quality} size=${size} refs=${references.length} chained=${chained}`
+      );
 
       // --- Direct Image API (legacy path) ---
       if (engine === "direct") {
@@ -278,8 +304,8 @@ ${buildAstraToolInstruction(shot, chained)}`,
         }
       }
 
-      // Avoid inheriting unsupported complexity from reasoning.effort onto the
-      // image tool. Set complexity only for GPT Image 2.6; omit for others.
+      // Always pin complexity to a value the image tool accepts (low|medium|high).
+      // Astra's default reasoning.effort can be xhigh/max; if inherited, OpenAI 400s.
       const imageTool: Record<string, unknown> = {
         type: "image_generation",
         model: imageModel,
@@ -288,10 +314,8 @@ ${buildAstraToolInstruction(shot, chained)}`,
         output_format: "jpeg",
         quality,
         size,
+        complexity: "high",
       };
-      if (isImage26(imageModel)) {
-        imageTool.complexity = "high";
-      }
 
       const response = await client.responses.create({
         model: director,
@@ -305,13 +329,18 @@ ${buildAstraToolInstruction(shot, chained)}`,
         ],
         tools: [imageTool as never],
         tool_choice: { type: "image_generation" },
-        // Omit reasoning.effort — it can be forwarded as unsupported image complexity.
+        // Do not set reasoning.effort — avoid forwarding unsupported values.
       });
 
       const extracted = extractImageFromResponse(
         response as unknown as Parameters<typeof extractImageFromResponse>[0]
       );
       if (!extracted.b64) {
+        if (extracted.toolError) {
+          console.error("[generate] image tool failed:", extracted.toolError);
+          res.status(502).json({ error: extracted.toolError });
+          return;
+        }
         const detail = extracted.assistantText
           ? ` Astra: ${extracted.assistantText.slice(0, 400)}`
           : "";
@@ -345,7 +374,7 @@ ${buildAstraToolInstruction(shot, chained)}`,
       }
       const status = err.status && err.status >= 400 ? err.status : 500;
       const message = getErrorMessage(error);
-      console.error("[generate]", message);
+      console.error(`[generate] HTTP ${status}:`, message);
       res.status(status).json({ error: message });
     }
   }
