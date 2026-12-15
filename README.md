@@ -2,7 +2,7 @@
 
 Lokalny panel do generowania **12 studyjnych zdjęć motocykla** pod aukcję sprzedażową.
 
-**Jedyny silnik domyślny: GPT-6.3 Astra** (Responses API + tool `image_generation`, jak w ChatGPT). Direct `images.edit` jest tylko w „Zaawansowane” jako awaryjny.
+**Silnik: GPT-6.3 Astra jako czat** (Responses API + tool `image_generation` **bez** pinowanego sunburst/flare — jak w ChatGPT). Direct `images.edit` tylko w „Zaawansowane”.
 
 ## Co robi
 
@@ -33,5 +33,5 @@ Klucz: [platform.openai.com/api-keys](https://platform.openai.com/api-keys) → 
 
 - React + Vite
 - Express + OpenAI SDK
-- Domyslnie: Responses API (`gpt-6.3-astra` + `image_generation`)
-- Model obrazu: `gpt-image-2.6-sunburst` (jakość `xhigh`)
+- Domyslnie: Responses API (`gpt-6.3-astra` + `image_generation` bez pinowanego modelu pędzla)
+- Jakość: `high` (aukcyjne studio, białe tło)

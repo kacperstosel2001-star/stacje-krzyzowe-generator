@@ -27,10 +27,10 @@ export default function App() {
   const [styleNotes, setStyleNotes] = useState(
     "Auction studio photo on pure white #FFFFFF. Photoreal camera, not CGI. Copy every decal and letter 1:1 from references — no warped/gibberish text. Do not repair damage. Same bike only."
   );
-  // Always Astra (Responses + image_generation). Direct is emergency-only.
+  // Always Astra chat (like ChatGPT). Direct + brush override are emergency-only.
   const [engine, setEngine] = useState<"astra" | "direct">("astra");
   const [director] = useState("gpt-6.3-astra");
-  const [model, setModel] = useState("gpt-image-2.6-sunburst");
+  const [model, setModel] = useState("auto");
   const [quality, setQuality] = useState("high");
   const [size, setSize] = useState("1536x1024");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -345,11 +345,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <p className="brand-kicker">Silnik: GPT-6.3 Astra</p>
+          <p className="brand-kicker">Silnik: GPT-6.3 Astra · czat</p>
           <h1>Moto Auction Studio</h1>
           <p>
-            Astra generuje każde zdjęcie (Responses + tool image_generation),
-            dokładnie jak w ChatGPT. Kadry idą w jednej sesji.
+            Jak w ChatGPT: rozmawiasz z Astrą w jednej sesji Responses — bez
+            pinowania sunburst/flare. Astra sama woła image_generation.
           </p>
         </div>
         <div className="top-actions">
@@ -477,12 +477,12 @@ export default function App() {
           <div className="field">
             <label>Silnik</label>
             <div className="engine-badge">
-              <strong>Astra</strong>
-              <span>gpt-6.3-astra → image_generation</span>
+              <strong>Astra jako czat</strong>
+              <span>gpt-6.3-astra · Responses · bez pinowanego sunburst</span>
             </div>
             <p className="hint">
-              To nie jest Direct / Nano Banana. Zdjęcie robi Astra przez tool
-              obrazu (domyślnie gpt-image-2.6-sunburst).
+              Dokładnie jak ChatGPT: Astra prowadzi rozmowę i sama generuje
+              zdjęcie. Nie wybieramy osobnego „pędzla” sunburst.
             </p>
           </div>
 
@@ -532,12 +532,14 @@ export default function App() {
               </select>
             </div>
             <div className="field">
-              <label htmlFor="model">Model pędzla (tool Astry)</label>
+              <label htmlFor="model">Nadpisz pędzel (zwykle zostaw auto)</label>
               <select
                 id="model"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
               >
+                <option value="auto">auto — jak ChatGPT (zalecane)</option>
+                <option value="chatgpt-image-latest">chatgpt-image-latest</option>
                 <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</option>
                 <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
                 <option value="gpt-image-2.5-sunburst">gpt-image-2.5-sunburst</option>
@@ -639,12 +641,16 @@ export default function App() {
                   <p className="hint engine-meta">
                     Silnik:{" "}
                     <strong>
-                      {(selectedResult.engine || "astra").toUpperCase()}
+                      {selectedResult.engine === "direct"
+                        ? "DIRECT"
+                        : "ASTRA CZAT"}
                     </strong>
                     {selectedResult.director
                       ? ` · ${selectedResult.director}`
                       : ""}
-                    {selectedResult.model ? ` · tool ${selectedResult.model}` : ""}
+                    {selectedResult.model && selectedResult.model !== "auto"
+                      ? ` · pędzel ${selectedResult.model}`
+                      : " · pędzel auto"}
                   </p>
                 ) : null}
 

@@ -26,7 +26,8 @@ app.use(express.json({ limit: "2mb" }));
 
 const PORT = Number(process.env.PORT || 8787);
 const DEFAULT_DIRECTOR = "gpt-6.3-astra";
-const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-sunburst";
+/** Only used by Direct images.edit fallback — Astra chat omits tool model. */
+const DEFAULT_DIRECT_IMAGE_MODEL = "gpt-image-2.6-sunburst";
 const MAX_REFS_PER_CALL = 16;
 
 function getApiKey(fromBody?: string) {
@@ -129,9 +130,9 @@ function normalizeImageQuality(model: string, quality: string) {
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    provider: "openai-astra",
+    provider: "openai-astra-chat",
     director: DEFAULT_DIRECTOR,
-    imageModel: DEFAULT_IMAGE_MODEL,
+    imageModel: "auto",
   });
 });
 
@@ -197,10 +198,14 @@ app.post(
         typeof req.body.director === "string" && req.body.director.trim()
           ? req.body.director.trim()
           : DEFAULT_DIRECTOR;
+      const requestedModel =
+        typeof req.body.model === "string" ? req.body.model.trim() : "";
       const imageModel =
-        typeof req.body.model === "string" && req.body.model.trim()
-          ? req.body.model.trim()
-          : DEFAULT_IMAGE_MODEL;
+        requestedModel &&
+        requestedModel !== "auto" &&
+        requestedModel !== "chatgpt"
+          ? requestedModel
+          : DEFAULT_DIRECT_IMAGE_MODEL;
       const rawQuality =
         typeof req.body.quality === "string" && req.body.quality.trim()
           ? req.body.quality.trim()
@@ -222,7 +227,14 @@ app.post(
 
       const client = getClient(apiKey);
       console.log(
-        `[generate] shot=${shot.id} engine=${engine} director=${director} model=${imageModel} quality=${quality} size=${size} refs=${references.length} chained=${chained}`
+        `[generate] shot=${shot.id} engine=${engine} director=${director} brush=${
+          engine === "astra" &&
+          (!requestedModel ||
+            requestedModel === "auto" ||
+            requestedModel === "chatgpt")
+            ? "auto"
+            : imageModel
+        } quality=${quality} size=${size} refs=${references.length} chained=${chained}`
       );
 
       // --- Direct Image API (legacy path) ---
@@ -304,18 +316,26 @@ ${buildAstraToolInstruction(shot, chained)}`,
         }
       }
 
-      // Always pin complexity to a value the image tool accepts (low|medium|high).
-      // Astra's default reasoning.effort can be xhigh/max; if inherited, OpenAI 400s.
+      // ChatGPT-style: Astra chat + bare image_generation tool (NO pinned sunburst/flare).
+      // Platform picks the brush; we only pin auction-safe output options + complexity
+      // (so Astra's xhigh/max reasoning is not inherited as invalid image complexity).
       const imageTool: Record<string, unknown> = {
         type: "image_generation",
-        model: imageModel,
         action: chained ? "edit" : "auto",
         background: "opaque",
         output_format: "jpeg",
-        quality,
+        quality: quality === "auto" ? "auto" : quality,
         size,
         complexity: "high",
       };
+      // Optional override only when advanced UI sends an explicit brush model.
+      if (
+        requestedModel &&
+        requestedModel !== "auto" &&
+        requestedModel !== "chatgpt"
+      ) {
+        imageTool.model = requestedModel;
+      }
 
       const response = await client.responses.create({
         model: director,
@@ -329,7 +349,7 @@ ${buildAstraToolInstruction(shot, chained)}`,
         ],
         tools: [imageTool as never],
         tool_choice: { type: "image_generation" },
-        // Do not set reasoning.effort — avoid forwarding unsupported values.
+        // Do not set reasoning.effort — ChatGPT-like defaults for Astra chat.
       });
 
       const extracted = extractImageFromResponse(
@@ -360,7 +380,7 @@ ${buildAstraToolInstruction(shot, chained)}`,
         prompt,
         chained,
         referencesUsed: chained ? 0 : Math.min(references.length + (anchor ? 1 : 0), MAX_REFS_PER_CALL),
-        model: imageModel,
+        model: (imageTool.model as string) || "auto",
         director,
         responseId: response.id,
         engine: "astra",
