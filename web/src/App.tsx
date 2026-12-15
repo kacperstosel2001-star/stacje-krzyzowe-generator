@@ -25,12 +25,16 @@ export default function App() {
     () => localStorage.getItem(STORAGE_KEY) || ""
   );
   const [styleNotes, setStyleNotes] = useState(
-    "Sesja aukcyjna: białe tło #FFFFFF, studio, fotorealizm. Dokładnie odwzoruj okleiny, napisy, kolory i rozmieszczenie części z referencji. Nie poprawiaj uszkodzeń."
+    "Sesja aukcyjna: białe tło #FFFFFF, studio, fotorealizm. Okleiny i napisy 1:1 z referencji (bez zniekształceń i wymyślonych liter). Nie poprawiaj uszkodzeń."
   );
-  const [model, setModel] = useState("gemini-nano-banana-3");
+  const [model, setModel] = useState("gemini-3-pro-image");
   const [thinkingLevel, setThinkingLevel] = useState("high");
   const [aspectRatio, setAspectRatio] = useState("4:3");
   const [imageSize, setImageSize] = useState("2K");
+  const [sessionInteractionId, setSessionInteractionId] = useState<string | null>(
+    null
+  );
+  const sessionIdRef = useRef<string | null>(null);
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [referencePreviews, setReferencePreviews] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -47,6 +51,10 @@ export default function App() {
   useEffect(() => {
     resultsRef.current = results;
   }, [results]);
+
+  useEffect(() => {
+    sessionIdRef.current = sessionInteractionId;
+  }, [sessionInteractionId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,11 +147,19 @@ export default function App() {
     setPrompt(id, shot.defaultPrompt);
   }
 
-  async function runOne(shotId: number, signal?: AbortSignal) {
+  async function runOne(
+    shotId: number,
+    signal?: AbortSignal,
+    opts?: { forceFresh?: boolean }
+  ) {
     if (!apiKey.trim()) throw new Error("Wklej klucz Gemini API.");
     if (!referenceFiles.length) {
       throw new Error("Wgraj zdjęcia referencyjne motocykla.");
     }
+
+    const forceFresh = Boolean(opts?.forceFresh);
+    const previousInteractionId =
+      !forceFresh && sessionIdRef.current ? sessionIdRef.current : undefined;
 
     patchResult(shotId, { status: "running", error: undefined });
     setActiveId(shotId);
@@ -159,9 +175,15 @@ export default function App() {
         aspectRatio,
         imageSize,
         referenceFiles,
+        previousInteractionId,
       },
       signal
     );
+
+    if (data.interactionId) {
+      sessionIdRef.current = data.interactionId;
+      setSessionInteractionId(data.interactionId);
+    }
 
     const url = `data:${data.mimeType};base64,${data.imageBase64}`;
     patchResult(shotId, {
@@ -173,12 +195,12 @@ export default function App() {
     return url;
   }
 
-  async function handleGenerateOne(shotId: number) {
+  async function handleGenerateOne(shotId: number, forceFresh = false) {
     setGlobalError(null);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      await runOne(shotId, controller.signal);
+      await runOne(shotId, controller.signal, { forceFresh });
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       const message = (error as Error).message || "Błąd generowania";
@@ -204,6 +226,9 @@ export default function App() {
     setRunningAll(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    // Nowa sesja łańcuchowa — jak czat Gemini: 1. kadr z referencjami, kolejne lekkie.
+    sessionIdRef.current = null;
+    setSessionInteractionId(null);
 
     setResults((prev) => {
       const next = { ...prev };
@@ -223,11 +248,14 @@ export default function App() {
         setSelectedId(shot.id);
         try {
           await runOne(shot.id, controller.signal);
+          // Krótka przerwa między kadrami — mniej Failed to fetch.
+          await new Promise((r) => setTimeout(r, 800));
         } catch (error) {
           if ((error as Error).name === "AbortError") break;
           const message = (error as Error).message || "Błąd generowania";
           patchResult(shot.id, { status: "error", error: message });
           setGlobalError(`Kadr ${shot.id}: ${message}`);
+          break; // stop on first failure so chain stays consistent
         }
       }
     } finally {
@@ -256,6 +284,8 @@ export default function App() {
     handleStop();
     setResults(emptyResults(shots));
     setGlobalError(null);
+    sessionIdRef.current = null;
+    setSessionInteractionId(null);
   }
 
   async function downloadAll() {
@@ -266,7 +296,7 @@ export default function App() {
       if (item.status !== "done" || !item.imageUrl) continue;
       const res = await fetch(item.imageUrl);
       const blob = await res.blob();
-      zip.file(`${shot.slug}.png`, blob);
+      zip.file(`${shot.slug}.jpg`, blob);
       count += 1;
     }
     if (!count) {
@@ -280,7 +310,7 @@ export default function App() {
   function downloadOne(shot: ShotMeta) {
     const item = results[shot.id];
     if (!item.imageUrl) return;
-    saveAs(item.imageUrl, `${shot.slug}.png`);
+    saveAs(item.imageUrl, `${shot.slug}.jpg`);
   }
 
   const busy = runningAll || activeId !== null;
@@ -289,11 +319,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <p className="brand-kicker">Nano Banana 3 · Gemini</p>
+          <p className="brand-kicker">Nano Banana Pro · Gemini</p>
           <h1>Moto Auction Studio</h1>
           <p>
-            Wgraj zdjęcia motocykla, dopracuj prompt każdego kadru i wygeneruj
-            12 studyjnych ujęć pod aukcję.
+            Generuj kadry pojedynczo jak w czacie Gemini: pierwszy z referencjami,
+            kolejne w tej samej sesji — ostrzejsze napisy i okleiny.
           </p>
         </div>
         <div className="top-actions">
@@ -308,7 +338,7 @@ export default function App() {
               onClick={handleGenerateAll}
               disabled={!apiKey.trim() || referenceFiles.length === 0}
             >
-              Generuj 12 kadrów
+              Generuj po kolei (sesja)
             </button>
           )}
           <button
@@ -368,7 +398,7 @@ export default function App() {
               />
               <div className="dropzone-empty">
                 <strong>Upuść zdjęcia tego samego moto</strong>
-                <span>Bok, przód, detale, okleiny — im więcej, tym wierniej</span>
+                <span>Na 1. kadr: max 8 najlepszych (okleiny/napisy z bliska)</span>
               </div>
             </div>
             {referencePreviews.length > 0 ? (
@@ -396,16 +426,12 @@ export default function App() {
                 Wyczyść referencje ({referenceFiles.length})
               </button>
             ) : null}
-            {referenceFiles.length > MAX_REFERENCES_PER_REQUEST ? (
+            {referenceFiles.length > 0 ? (
               <p className="hint">
-                Wgrano {referenceFiles.length}. Na jedno wywołanie Gemini bierze
-                pierwsze {MAX_REFERENCES_PER_REQUEST} (kolejność = priorytet).
-                Duże pliki kompresujemy przed wysyłką.
-              </p>
-            ) : referenceFiles.length > 0 ? (
-              <p className="hint">
-                Duże pliki są kompresowane przed wysyłką, żeby uniknąć zerwania
-                połączenia.
+                Pierwszy kadr bierze max {MAX_REFERENCES_PER_REQUEST} pierwszych
+                zdjęć (ustaw te z napisami/okleinami na początku). Kolejne kadry
+                idą łańcuchem sesji bez ponownego uploadu
+                {sessionInteractionId ? " · sesja aktywna" : ""}.
               </p>
             ) : null}
           </div>
@@ -430,6 +456,9 @@ export default function App() {
               value={model}
               onChange={(e) => setModel(e.target.value)}
             >
+              <option value="gemini-3-pro-image">
+                gemini-3-pro-image (napisy / Pro)
+              </option>
               <option value="gemini-nano-banana-3">nano-banana-3</option>
               <option value="gemini-nano-banana-2.1">nano-banana-2.1</option>
             </select>
@@ -574,9 +603,21 @@ export default function App() {
                     className="btn btn-primary"
                     type="button"
                     disabled={busy}
-                    onClick={() => handleGenerateOne(selected.id)}
+                    onClick={() => handleGenerateOne(selected.id, false)}
                   >
-                    {selectedResult?.imageUrl ? "Ponów ten kadr" : "Generuj ten kadr"}
+                    {selectedResult?.imageUrl
+                      ? "Ponów w sesji"
+                      : sessionInteractionId
+                        ? "Generuj w sesji"
+                        : "Generuj ten kadr"}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleGenerateOne(selected.id, true)}
+                  >
+                    Od zera + referencje
                   </button>
                   <button
                     className="btn btn-ghost"
@@ -592,7 +633,7 @@ export default function App() {
                     disabled={!selectedResult?.imageUrl}
                     onClick={() => downloadOne(selected)}
                   >
-                    Pobierz PNG
+                    Pobierz
                   </button>
                 </div>
               </div>

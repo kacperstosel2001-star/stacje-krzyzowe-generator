@@ -21,6 +21,9 @@ app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
 const PORT = Number(process.env.PORT || 8787);
+const DEFAULT_MODEL = "gemini-3-pro-image";
+/** Official per-request reference budget for high-fidelity object locking. */
+const MAX_REFS_PER_CALL = 8;
 
 type ImagePart = { data?: string; mime_type?: string; type?: string };
 
@@ -36,7 +39,7 @@ function createClient(apiKey: string) {
   return new GoogleGenAI({
     apiKey,
     apiVersion: "v1beta",
-    httpOptions: { apiVersion: "v1beta", timeout: 300_000 },
+    httpOptions: { apiVersion: "v1beta", timeout: 600_000 },
   });
 }
 
@@ -54,7 +57,7 @@ function extractImage(interaction: unknown): { b64: string; mime: string } | nul
   if (sugar?.data) {
     return {
       b64: sugar.data,
-      mime: sugar.mime_type || "image/png",
+      mime: sugar.mime_type || "image/jpeg",
     };
   }
 
@@ -67,7 +70,7 @@ function extractImage(interaction: unknown): { b64: string; mime: string } | nul
       if (imagePart?.data) {
         return {
           b64: imagePart.data,
-          mime: imagePart.mime_type || "image/png",
+          mime: imagePart.mime_type || "image/jpeg",
         };
       }
     }
@@ -88,7 +91,6 @@ function getErrorMessage(error: unknown): string {
   const nested = err.error?.message;
   if (nested) return nested;
   if (err.message) {
-    // SDK sometimes stringifies the whole JSON body into message
     try {
       const parsed = JSON.parse(err.message) as {
         error?: { message?: string };
@@ -105,7 +107,7 @@ function getErrorMessage(error: unknown): string {
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    provider: "gemini-nano-banana-3",
+    provider: DEFAULT_MODEL,
     sdk: "@google/genai",
   });
 });
@@ -123,6 +125,11 @@ app.get("/api/shots", (_req, res) => {
 });
 
 app.post("/api/generate", upload.array("references", 30), async (req, res) => {
+  // Prevent proxy/browser from hanging forever without a body if client disconnects.
+  req.on("aborted", () => {
+    console.warn("[generate] client aborted request");
+  });
+
   try {
     const shotId = Number(req.body.shotId);
     const shot = SHOTS.find((s) => s.id === shotId);
@@ -131,8 +138,17 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
       return;
     }
 
-    const files = (req.files as Express.Multer.File[] | undefined) || [];
-    if (files.length === 0) {
+    const previousInteractionId =
+      typeof req.body.previousInteractionId === "string"
+        ? req.body.previousInteractionId.trim()
+        : "";
+    const chained = Boolean(previousInteractionId);
+
+    const files = ((req.files as Express.Multer.File[] | undefined) || []).slice(
+      0,
+      MAX_REFS_PER_CALL
+    );
+    if (!chained && files.length === 0) {
       res.status(400).json({
         error: "Wgraj przynajmniej jedno zdjęcie referencyjne motocykla.",
       });
@@ -151,7 +167,7 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
     const model =
       typeof req.body.model === "string" && req.body.model.trim()
         ? req.body.model.trim()
-        : "gemini-nano-banana-3";
+        : DEFAULT_MODEL;
     const thinkingLevel =
       typeof req.body.thinkingLevel === "string" && req.body.thinkingLevel.trim()
         ? req.body.thinkingLevel.trim()
@@ -165,40 +181,53 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
         ? req.body.imageSize.trim()
         : "2K";
 
-    const basePrompt = customPrompt || buildShotPrompt(shot);
+    const basePrompt = customPrompt || buildShotPrompt(shot, "", chained);
     const prompt = styleNotes
       ? `${basePrompt}\n\nADDITIONAL USER DIRECTION (must obey if it does not contradict identity fidelity):\n${styleNotes}`
       : basePrompt;
 
     const ai = createClient(apiKey);
 
-    const input = [
-      { type: "text" as const, text: prompt },
-      ...files.map((file) => ({
-        type: "image" as const,
-        mime_type: (file.mimetype || "image/jpeg") as
-          | "image/png"
-          | "image/jpeg"
-          | "image/webp",
-        data: file.buffer.toString("base64"),
-      })),
+    const input: Array<Record<string, string>> = [
+      { type: "text", text: prompt },
     ];
 
-    // New Interactions schema (SDK >= 2.0): image settings live in response_format,
-    // not generation_config.image_config. Do not send response_modalities.
-    const interaction = await ai.interactions.create({
+    // Follow-up turns reuse server-side session (like Gemini chat) — skip heavy re-upload.
+    // First turn (or forced refresh) sends compressed reference photos.
+    if (!chained) {
+      for (const file of files) {
+        input.push({
+          type: "image",
+          mime_type: file.mimetype || "image/jpeg",
+          data: file.buffer.toString("base64"),
+        });
+      }
+    }
+
+    const createParams: Record<string, unknown> = {
       model,
       input,
+      store: true,
       generation_config: {
-        thinking_level: thinkingLevel as "minimal" | "medium" | "high",
+        thinking_level: thinkingLevel,
       },
       response_format: {
         type: "image",
-        mime_type: "image/png",
+        // JPEG is smaller over the wire than PNG → fewer Failed to fetch on large replies.
+        mime_type: "image/jpeg",
         aspect_ratio: aspectRatio,
         image_size: imageSize,
       },
-    });
+    };
+    if (chained) {
+      createParams.previous_interaction_id = previousInteractionId;
+    }
+
+    const interaction = await ai.interactions.create(createParams as never);
+    const interactionId =
+      (interaction as { id?: string }).id ||
+      (interaction as { interaction_id?: string }).interaction_id ||
+      "";
 
     const image = extractImage(interaction);
     if (!image) {
@@ -211,11 +240,19 @@ app.post("/api/generate", upload.array("references", 30), async (req, res) => {
       title: shot.title,
       slug: shot.slug,
       imageBase64: image.b64,
-      mimeType: image.mime.startsWith("image/") ? image.mime : "image/png",
+      mimeType: image.mime.startsWith("image/") ? image.mime : "image/jpeg",
       prompt,
+      interactionId,
+      chained,
+      referencesUsed: chained ? 0 : files.length,
     });
   } catch (error) {
-    const err = error as { status?: number };
+    if (req.aborted) return;
+    const err = error as { status?: number; code?: string; message?: string };
+    if (err.code === "ECONNRESET" || /aborted/i.test(err.message || "")) {
+      console.warn("[generate] connection reset/aborted");
+      return;
+    }
     const status = err.status && err.status >= 400 ? err.status : 500;
     const message = getErrorMessage(error);
     console.error("[generate]", message);
@@ -227,8 +264,7 @@ const server = app.listen(PORT, () => {
   console.log(`Moto Auction Studio API → http://localhost:${PORT}`);
 });
 
-// Nano Banana + wiele referencji potrafi trwać kilka minut.
 server.requestTimeout = 10 * 60 * 1000;
 server.headersTimeout = 10 * 60 * 1000 + 5_000;
-server.keepAliveTimeout = 75_000;
+server.keepAliveTimeout = 120_000;
 server.timeout = 10 * 60 * 1000;

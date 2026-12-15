@@ -8,6 +8,7 @@ export type GeneratePayload = {
   aspectRatio: string;
   imageSize: string;
   referenceFiles: File[];
+  previousInteractionId?: string;
 };
 
 export type GenerateResponse = {
@@ -17,6 +18,9 @@ export type GenerateResponse = {
   imageBase64: string;
   mimeType: string;
   prompt: string;
+  interactionId?: string;
+  chained?: boolean;
+  referencesUsed?: number;
 };
 
 export type ShotListResponse = {
@@ -29,16 +33,15 @@ export type ShotListResponse = {
   }>;
 };
 
-/** Gemini Nano Banana officially accepts up to 14 reference images per call. */
-export const MAX_REFERENCES_PER_REQUEST = 14;
+/** Keep first-turn uploads light — Pro Image + high thinking is heavy enough. */
+export const MAX_REFERENCES_PER_REQUEST = 8;
 
 async function compressReference(file: File): Promise<File> {
   if (!file.type.startsWith("image/")) return file;
-  // Skip tiny files — already fine for upload.
-  if (file.size < 900_000) return file;
+  if (file.size < 700_000) return file;
 
   const bitmap = await createImageBitmap(file);
-  const maxSide = 2048;
+  const maxSide = 1600;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -55,7 +58,7 @@ async function compressReference(file: File): Promise<File> {
   bitmap.close();
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.85)
+    canvas.toBlob(resolve, "image/jpeg", 0.8)
   );
   if (!blob || blob.size >= file.size) return file;
 
@@ -70,11 +73,16 @@ function networkErrorMessage(error: unknown): string {
   if (
     message === "Failed to fetch" ||
     message.includes("NetworkError") ||
-    message.includes("Load failed")
+    message.includes("Load failed") ||
+    message.includes("network")
   ) {
-    return "Połączenie z serwerem zerwane (Failed to fetch). Najczęściej: za duże referencje albo timeout przy długim generowaniu. Odśwież stronę, spróbuj mniej/mniejszych zdjęć i wygeneruj kadr jeszcze raz.";
+    return "Połączenie zerwane (Failed to fetch). Generuj kadry pojedynczo — po 1. kadrze kolejne idą lekkim łańcuchem sesji, bez ponownego uploadu. Odśwież i spróbuj ponownie.";
   }
   return message || "Błąd sieci";
+}
+
+async function sleep(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function fetchShots(): Promise<ShotListResponse["shots"]> {
@@ -94,6 +102,7 @@ export async function generateShot(
   payload: GeneratePayload,
   signal?: AbortSignal
 ): Promise<GenerateResponse> {
+  const chained = Boolean(payload.previousInteractionId?.trim());
   const form = new FormData();
   form.append("shotId", String(payload.shotId));
   form.append("apiKey", payload.apiKey);
@@ -103,27 +112,47 @@ export async function generateShot(
   form.append("thinkingLevel", payload.thinkingLevel);
   form.append("aspectRatio", payload.aspectRatio);
   form.append("imageSize", payload.imageSize);
-
-  const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
-  const compressed = await Promise.all(selected.map(compressReference));
-  for (const file of compressed) {
-    form.append("references", file);
+  if (payload.previousInteractionId?.trim()) {
+    form.append("previousInteractionId", payload.previousInteractionId.trim());
   }
 
-  try {
-    const res = await fetch("/api/generate", {
-      method: "POST",
-      body: form,
-      signal,
-    });
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || `Błąd API (${res.status})`);
+  if (!chained) {
+    const selected = payload.referenceFiles.slice(0, MAX_REFERENCES_PER_REQUEST);
+    const compressed = await Promise.all(selected.map(compressReference));
+    for (const file of compressed) {
+      form.append("references", file);
     }
-
-    return data as GenerateResponse;
-  } catch (error) {
-    throw new Error(networkErrorMessage(error));
   }
+
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        body: form,
+        signal,
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Błąd API (${res.status})`);
+      }
+
+      return data as GenerateResponse;
+    } catch (error) {
+      lastError = error;
+      if ((error as Error)?.name === "AbortError") throw error;
+      const msg = (error as Error)?.message || "";
+      const retryable =
+        msg === "Failed to fetch" ||
+        msg.includes("NetworkError") ||
+        msg.includes("Load failed") ||
+        msg.includes("network");
+      if (!retryable || attempt === 3) break;
+      await sleep(1200 * attempt);
+    }
+  }
+
+  throw new Error(networkErrorMessage(lastError));
 }
