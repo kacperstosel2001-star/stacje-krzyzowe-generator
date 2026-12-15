@@ -30,7 +30,7 @@ export default function App() {
   const [engine, setEngine] = useState<"astra" | "direct">("astra");
   const [director, setDirector] = useState("gpt-6.3-astra");
   const [model, setModel] = useState("gpt-image-2.6-sunburst");
-  const [quality, setQuality] = useState("xhigh");
+  const [quality, setQuality] = useState("high");
   const [size, setSize] = useState("1536x1024");
   const [lastAnchorUrl, setLastAnchorUrl] = useState<string | null>(null);
   const [sessionResponseId, setSessionResponseId] = useState<string | null>(null);
@@ -519,8 +519,9 @@ export default function App() {
                 value={quality}
                 onChange={(e) => setQuality(e.target.value)}
               >
-                <option value="xhigh">xhigh (najmocniejsza)</option>
                 <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+                <option value="max">max</option>
                 <option value="medium">medium</option>
                 <option value="low">low</option>
               </select>

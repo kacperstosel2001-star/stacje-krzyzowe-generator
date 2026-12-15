@@ -47,18 +47,61 @@ function getErrorMessage(error: unknown): string {
   }
   const err = error as {
     message?: string;
-    error?: { message?: string };
+    code?: string;
+    error?: { message?: string; code?: string; type?: string; param?: string };
   };
-  return err.error?.message || err.message || "Nie udało się wygenerować zdjęcia.";
+  const nested = err.error;
+  if (nested?.message) {
+    const bits = [nested.message];
+    if (nested.code) bits.push(`code=${nested.code}`);
+    if (nested.param) bits.push(`param=${nested.param}`);
+    return bits.join(" · ");
+  }
+  if (err.message) {
+    try {
+      const parsed = JSON.parse(err.message) as {
+        error?: { message?: string; code?: string; param?: string };
+      };
+      if (parsed.error?.message) {
+        const bits = [parsed.error.message];
+        if (parsed.error.code) bits.push(`code=${parsed.error.code}`);
+        if (parsed.error.param) bits.push(`param=${parsed.error.param}`);
+        return bits.join(" · ");
+      }
+    } catch {
+      /* plain */
+    }
+    return err.message;
+  }
+  return "Nie udało się wygenerować zdjęcia.";
 }
 
 function extractImageFromResponse(response: {
-  output?: Array<{ type?: string; result?: string | null }>;
-}): string | null {
-  const calls = (response.output || []).filter(
-    (item) => item.type === "image_generation_call" && item.result
-  );
-  return calls.length ? calls[calls.length - 1].result || null : null;
+  output?: Array<{
+    type?: string;
+    result?: string | null;
+    status?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  }>;
+}): { b64: string | null; assistantText: string } {
+  const output = response.output || [];
+  const calls = output.filter((item) => item.type === "image_generation_call");
+  const withResult = [...calls].reverse().find((item) => item.result);
+  const texts: string[] = [];
+  for (const item of output) {
+    if (item.type !== "message" || !item.content) continue;
+    for (const part of item.content) {
+      if (part.type === "output_text" && part.text) texts.push(part.text);
+    }
+  }
+  return {
+    b64: withResult?.result || null,
+    assistantText: texts.join("\n").trim(),
+  };
+}
+
+function isImage26(model: string) {
+  return /gpt-image-2\.6/.test(model);
 }
 
 app.get("/api/health", (_req, res) => {
@@ -139,7 +182,7 @@ app.post(
       const quality =
         typeof req.body.quality === "string" && req.body.quality.trim()
           ? req.body.quality.trim()
-          : "xhigh";
+          : "high";
       const size =
         typeof req.body.size === "string" && req.body.size.trim()
           ? req.body.size.trim()
@@ -235,6 +278,21 @@ ${buildAstraToolInstruction(shot, chained)}`,
         }
       }
 
+      // Avoid inheriting unsupported complexity from reasoning.effort onto the
+      // image tool. Set complexity only for GPT Image 2.6; omit for others.
+      const imageTool: Record<string, unknown> = {
+        type: "image_generation",
+        model: imageModel,
+        action: chained ? "edit" : "auto",
+        background: "opaque",
+        output_format: "jpeg",
+        quality,
+        size,
+      };
+      if (isImage26(imageModel)) {
+        imageTool.complexity = "high";
+      }
+
       const response = await client.responses.create({
         model: director,
         previous_response_id: chained ? previousResponseId : undefined,
@@ -245,30 +303,24 @@ ${buildAstraToolInstruction(shot, chained)}`,
             content,
           },
         ],
-        tools: [
-          {
-            type: "image_generation",
-            model: imageModel as "gpt-image-2.6-sunburst",
-            action: chained ? "edit" : "auto",
-            background: "opaque",
-            output_format: "jpeg",
-            quality: quality as "xhigh" | "high" | "medium" | "low" | "max",
-            size: size as "1024x1024" | "1536x1024" | "1024x1536",
-            complexity: "high",
-          },
-        ],
+        tools: [imageTool as never],
         tool_choice: { type: "image_generation" },
-        reasoning: { effort: "high" },
+        // Omit reasoning.effort — it can be forwarded as unsupported image complexity.
       });
 
-      const b64 = extractImageFromResponse(response);
-      if (!b64) {
+      const extracted = extractImageFromResponse(
+        response as unknown as Parameters<typeof extractImageFromResponse>[0]
+      );
+      if (!extracted.b64) {
+        const detail = extracted.assistantText
+          ? ` Astra: ${extracted.assistantText.slice(0, 400)}`
+          : "";
         res.status(502).json({
-          error:
-            "Astra nie wygenerowało obrazu (brak image_generation_call). Spróbuj ponownie lub przełącz engine na direct.",
+          error: `Astra nie zwróciło obrazu.${detail} Sprawdź dostęp do gpt-6.3-astra / image models albo użyj silnika Direct.`,
         });
         return;
       }
+      const b64 = extracted.b64;
 
       res.json({
         shotId: shot.id,
