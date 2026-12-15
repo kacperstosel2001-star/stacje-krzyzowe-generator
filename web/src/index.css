@@ -204,6 +204,12 @@ p {
   outline: none;
 }
 
+.field select {
+  font-size: 0.86rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .field textarea,
 .prompt-box {
   resize: vertical;

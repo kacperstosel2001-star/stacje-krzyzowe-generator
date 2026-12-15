@@ -411,20 +411,19 @@ export default function App() {
             </p>
           </div>
 
+          <div className="field">
+            <label htmlFor="model">Model</label>
+            <select
+              id="model"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            >
+              <option value="gemini-nano-banana-3">nano-banana-3</option>
+              <option value="gemini-nano-banana-2.1">nano-banana-2.1</option>
+            </select>
+          </div>
+
           <div className="row-2">
-            <div className="field">
-              <label htmlFor="model">Model</label>
-              <select
-                id="model"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-              >
-                <option value="gemini-nano-banana-3">gemini-nano-banana-3</option>
-                <option value="gemini-nano-banana-2.1">
-                  gemini-nano-banana-2.1
-                </option>
-              </select>
-            </div>
             <div className="field">
               <label htmlFor="thinking">Thinking</label>
               <select
@@ -432,14 +431,11 @@ export default function App() {
                 value={thinkingLevel}
                 onChange={(e) => setThinkingLevel(e.target.value)}
               >
-                <option value="high">high (wierność detali)</option>
+                <option value="high">high</option>
                 <option value="medium">medium</option>
                 <option value="minimal">minimal</option>
               </select>
             </div>
-          </div>
-
-          <div className="row-2">
             <div className="field">
               <label htmlFor="aspect">Proporcje</label>
               <select
@@ -453,18 +449,19 @@ export default function App() {
                 <option value="1:1">1:1</option>
               </select>
             </div>
-            <div className="field">
-              <label htmlFor="size">Rozdzielczość</label>
-              <select
-                id="size"
-                value={imageSize}
-                onChange={(e) => setImageSize(e.target.value)}
-              >
-                <option value="1K">1K</option>
-                <option value="2K">2K</option>
-                <option value="4K">4K</option>
-              </select>
-            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="size">Rozdzielczość</label>
+            <select
+              id="size"
+              value={imageSize}
+              onChange={(e) => setImageSize(e.target.value)}
+            >
+              <option value="1K">1K (~0.03 USD/zdj.)</option>
+              <option value="2K">2K (~0.05 USD/zdj.)</option>
+              <option value="4K">4K (~0.11 USD/zdj.)</option>
+            </select>
           </div>
 
           <div className="progress-block">
